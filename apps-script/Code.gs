@@ -4,13 +4,13 @@
  *
  * Propiedades de la secuencia de comandos (Configuración del proyecto > Propiedades):
  *   TOKEN              (obligatoria) clave que escribís en la app
- *   ANTHROPIC_API_KEY  (opcional)    si está, cada audio se ordena en alimentos/cantidades/categorías
+ *   ANTHROPIC_API_KEY  (obligatoria para ordenar y estimar calorías)
  */
 
 var HOJA_REGISTRO = 'Registro';   // una fila por audio
 var HOJA_ALIMENTOS = 'Alimentos'; // una fila por alimento (la que conviene analizar)
-var COLS_REGISTRO = ['ID', 'Fecha', 'Hora', 'Momento', 'Texto original', 'Resumen', 'Estructurado', 'Error IA'];
-var COLS_ALIMENTOS = ['ID', 'Fecha', 'Hora', 'Momento', 'Alimento', 'Cantidad', 'Preparación', 'Categoría', 'Notas'];
+var COLS_REGISTRO = ['ID', 'Fecha', 'Hora', 'Momento', 'Texto original', 'Resumen', 'Estructurado', 'Error IA', 'Kcal mín', 'Kcal máx'];
+var COLS_ALIMENTOS = ['ID', 'Fecha', 'Hora', 'Momento', 'Alimento', 'Cantidad', 'Preparación', 'Categoría', 'Notas', 'Kcal mín', 'Kcal máx', 'Porción supuesta'];
 var MODELO = 'claude-haiku-5-5';
 var ULTIMO_ERROR = '';
 
@@ -33,17 +33,41 @@ function out(obj) {
   return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
 }
 
+/** Devuelve la hoja; si no existe la crea, y si le faltan columnas nuevas agrega los encabezados. */
 function hoja(nombre, cols) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var sh = ss.getSheetByName(nombre);
   if (!sh) {
     sh = ss.insertSheet(nombre);
     sh.appendRow(cols);
-    sh.getRange(1, 1, 1, cols.length).setFontWeight('bold').setBackground('#e6f2ee');
     sh.setFrozenRows(1);
     sh.getRange(2, 2, sh.getMaxRows() - 1, 2).setNumberFormat('@'); // Fecha y Hora como texto
+  } else if (sh.getLastColumn() < cols.length) {
+    sh.getRange(1, 1, 1, cols.length).setValues([cols]);
   }
+  sh.getRange(1, 1, 1, cols.length).setFontWeight('bold').setBackground('#e6f2ee');
   return sh;
+}
+
+function num(x) {
+  var n = Number(x);
+  return isFinite(n) && n >= 0 ? Math.round(n) : '';
+}
+
+function totales(items) {
+  var mn = 0, mx = 0, ok = false;
+  items.forEach(function (i) {
+    if (i.kcal_min !== '' && i.kcal_max !== '') { mn += i.kcal_min; mx += i.kcal_max; ok = true; }
+  });
+  return ok ? [mn, mx] : ['', ''];
+}
+
+function filaAlimento(id, fecha, hora, momento, i) {
+  return [id, fecha, hora, momento, i.alimento || '', i.cantidad || '', i.preparacion || '', i.categoria || '', i.notas || '', i.kcal_min, i.kcal_max, i.porcion_supuesta || ''];
+}
+
+function resumenDe(items) {
+  return items.map(function (i) { return (i.cantidad ? i.cantidad + ' ' : '') + i.alimento; }).join(', ');
 }
 
 function guardar(b) {
@@ -52,21 +76,17 @@ function guardar(b) {
   var fecha = String(b.fecha), hora = String(b.hora);
   var id = Utilities.getUuid().slice(0, 8);
 
-  var est = estructurar(texto, hora); // null si no hay API key o falla
+  var est = estructurar(texto, hora); // null si falla
   var momento = est ? est.momento : momentoPorHora(hora);
-  var resumen = est ? est.items.map(function (i) {
-    return (i.cantidad ? i.cantidad + ' ' : '') + i.alimento;
-  }).join(', ') : '';
+  var tot = est ? totales(est.items) : ['', ''];
 
   var lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
-    hoja(HOJA_REGISTRO, COLS_REGISTRO).appendRow([id, fecha, hora, momento, texto, resumen, est ? 'sí' : 'no', est ? '' : ULTIMO_ERROR]);
+    hoja(HOJA_REGISTRO, COLS_REGISTRO).appendRow([id, fecha, hora, momento, texto, est ? resumenDe(est.items) : '', est ? 'sí' : 'no', est ? '' : ULTIMO_ERROR, tot[0], tot[1]]);
     if (est) {
       var sh = hoja(HOJA_ALIMENTOS, COLS_ALIMENTOS);
-      est.items.forEach(function (i) {
-        sh.appendRow([id, fecha, hora, momento, i.alimento || '', i.cantidad || '', i.preparacion || '', i.categoria || '', i.notas || '']);
-      });
+      est.items.forEach(function (i) { sh.appendRow(filaAlimento(id, fecha, hora, momento, i)); });
     }
   } finally {
     lock.releaseLock();
@@ -80,7 +100,7 @@ function listar(fecha) {
   if (n < 1) return [];
   return sh.getRange(2, 1, n, COLS_REGISTRO.length).getDisplayValues()
     .filter(function (r) { return r[1] === fecha; })
-    .map(function (r) { return { id: r[0], fecha: r[1], hora: r[2], momento: r[3], texto: r[4], resumen: r[5] }; })
+    .map(function (r) { return { id: r[0], fecha: r[1], hora: r[2], momento: r[3], texto: r[4], resumen: r[5], kcalMin: r[8], kcalMax: r[9] }; })
     .sort(function (a, b) { return a.hora < b.hora ? -1 : 1; });
 }
 
@@ -90,13 +110,18 @@ function borrar(id) {
   var total = 0;
   try {
     [[HOJA_REGISTRO, COLS_REGISTRO], [HOJA_ALIMENTOS, COLS_ALIMENTOS]].forEach(function (p) {
-      var sh = hoja(p[0], p[1]);
-      for (var r = sh.getLastRow(); r >= 2; r--) {
-        if (String(sh.getRange(r, 1).getValue()) === id) { sh.deleteRow(r); total++; }
-      }
+      total += borrarFilas(hoja(p[0], p[1]), id);
     });
   } finally {
     lock.releaseLock();
+  }
+  return total;
+}
+
+function borrarFilas(sh, id) {
+  var total = 0;
+  for (var r = sh.getLastRow(); r >= 2; r--) {
+    if (String(sh.getRange(r, 1).getValue()) === id) { sh.deleteRow(r); total++; }
   }
   return total;
 }
@@ -110,25 +135,29 @@ function momentoPorHora(hora) {
   return 'Colación';
 }
 
-/** Ordena el texto hablado con Claude. Devuelve {momento, items[]} o null. */
+/** Ordena el texto hablado con Claude y estima calorías. Devuelve {momento, items[]} o null. */
 function estructurar(texto, hora) {
   ULTIMO_ERROR = '';
   var key = PropertiesService.getScriptProperties().getProperty('ANTHROPIC_API_KEY');
   if (!key) { ULTIMO_ERROR = 'Falta la propiedad ANTHROPIC_API_KEY'; return null; }
   var sistema =
-    'Sos un asistente que ordena el relato oral de lo que una persona comió o tomó. ' +
+    'Sos un asistente que ordena el relato oral de lo que una persona comió o tomó, y estima calorías. ' +
     'Respondé SOLO con JSON válido, sin texto extra, con esta forma: ' +
     '{"momento":"Desayuno|Almuerzo|Merienda|Cena|Colación|Bebida|Otro",' +
-    '"items":[{"alimento":"","cantidad":"","preparacion":"","categoria":"Proteína|Verdura|Fruta|Cereal/harina|Lácteo|Dulce/postre|Grasa|Bebida|Ultraprocesado|Otro","notas":""}]}. ' +
-    'Un ítem por alimento o bebida. Usá las palabras de la persona; no inventes cantidades que no dijo (dejá "" si no las dijo). ' +
+    '"items":[{"alimento":"","cantidad":"","preparacion":"","categoria":"Proteína|Verdura|Fruta|Cereal/harina|Lácteo|Dulce/postre|Grasa|Bebida|Ultraprocesado|Otro","notas":"","kcal_min":0,"kcal_max":0,"porcion_supuesta":""}]}. ' +
+    'Un ítem por alimento o bebida. En "cantidad" usá las palabras de la persona; no inventes cantidades que no dijo (dejá "" si no las dijo). ' +
     'Si no aclara el momento, deducilo por lo que dice o por la hora (' + hora + '). ' +
-    '"notas" sirve para contexto relevante (con quién, dónde, hambre, ansiedad, etc.) si lo menciona.';
+    '"notas" sirve para contexto relevante (con quién, dónde, hambre, ansiedad, etc.) si lo menciona. ' +
+    'Calorías: estimá un RANGO realista en kcal (kcal_min y kcal_max, números enteros) para la porción descripta. ' +
+    'Si la cantidad es vaga ("un poco", "un plato") el rango debe ser más ancho; si es precisa, más angosto. ' +
+    'En "porcion_supuesta" escribí en pocas palabras qué porción asumiste (ej. "2 milanesas medianas al horno, ~150 g c/u"). ' +
+    'Si no hay forma razonable de estimar, poné 0 en ambos.';
   try {
     var r = UrlFetchApp.fetch('https://api.anthropic.com/v1/messages', {
       method: 'post',
       contentType: 'application/json',
       headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01' },
-      payload: JSON.stringify({ model: MODELO, max_tokens: 1024, system: sistema, messages: [{ role: 'user', content: texto }] }),
+      payload: JSON.stringify({ model: MODELO, max_tokens: 2000, system: sistema, messages: [{ role: 'user', content: texto }] }),
       muteHttpExceptions: true
     });
     if (r.getResponseCode() !== 200) { ULTIMO_ERROR = 'HTTP ' + r.getResponseCode() + ': ' + r.getContentText().slice(0, 300); return null; }
@@ -138,6 +167,12 @@ function estructurar(texto, hora) {
     if (!t) { ULTIMO_ERROR = 'Respuesta sin texto: ' + r.getContentText().slice(0, 300); return null; }
     var j = JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1));
     if (!j.items || !j.items.length) { ULTIMO_ERROR = 'La IA no devolvió alimentos'; return null; }
+    j.items.forEach(function (i) {
+      i.kcal_min = num(i.kcal_min);
+      i.kcal_max = num(i.kcal_max);
+      if (i.kcal_min !== '' && i.kcal_max !== '' && i.kcal_min > i.kcal_max) { var x = i.kcal_min; i.kcal_min = i.kcal_max; i.kcal_max = x; }
+      if (i.kcal_min === 0 && i.kcal_max === 0) { i.kcal_min = ''; i.kcal_max = ''; }
+    });
     return { momento: j.momento || momentoPorHora(hora), items: j.items };
   } catch (err) {
     ULTIMO_ERROR = String(err).slice(0, 300);
@@ -150,7 +185,10 @@ function prueba() {
   Logger.log(JSON.stringify(guardar({ texto: 'Almorcé dos milanesas de pollo con puré y un vaso de agua', fecha: '2026-11-26', hora: '13:10' })));
 }
 
-/** Vuelve a ordenar los audios que quedaron con Estructurado = "no". Correr desde el editor. */
+/**
+ * Vuelve a ordenar y estimar calorías de los audios que no se ordenaron
+ * o que todavía no tienen calorías. Correr desde el editor.
+ */
 function reprocesar() {
   var reg = hoja(HOJA_REGISTRO, COLS_REGISTRO);
   var ali = hoja(HOJA_ALIMENTOS, COLS_ALIMENTOS);
@@ -158,16 +196,17 @@ function reprocesar() {
   if (n < 1) return;
   var datos = reg.getRange(2, 1, n, COLS_REGISTRO.length).getDisplayValues();
   datos.forEach(function (r, k) {
-    if (r[6] !== 'no') return;
+    if (r[6] === 'sí' && r[8] !== '') return; // ya está completo
     var est = estructurar(r[4], r[2]);
     var fila = k + 2;
     if (!est) { reg.getRange(fila, 8).setValue(ULTIMO_ERROR); return; }
-    est.items.forEach(function (i) {
-      ali.appendRow([r[0], r[1], r[2], est.momento, i.alimento || '', i.cantidad || '', i.preparacion || '', i.categoria || '', i.notas || '']);
-    });
+    borrarFilas(ali, r[0]); // por si había alimentos viejos de este audio
+    est.items.forEach(function (i) { ali.appendRow(filaAlimento(r[0], r[1], r[2], est.momento, i)); });
+    var tot = totales(est.items);
     reg.getRange(fila, 4).setValue(est.momento);
-    reg.getRange(fila, 6).setValue(est.items.map(function (i) { return (i.cantidad ? i.cantidad + ' ' : '') + i.alimento; }).join(', '));
+    reg.getRange(fila, 6).setValue(resumenDe(est.items));
     reg.getRange(fila, 7).setValue('sí');
     reg.getRange(fila, 8).setValue('');
+    reg.getRange(fila, 9, 1, 2).setValues([tot]);
   });
 }

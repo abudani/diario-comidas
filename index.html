@@ -162,12 +162,14 @@ async function loadList() {
   try {
     const { rows } = await api({ action: 'list', fecha: nowParts().fecha });
     if (!rows.length) { box.innerHTML = '<p style="color:var(--mut)">Todavía no registraste nada hoy.</p>'; return; }
+    const kc = r => (r.kcalMin !== '' && r.kcalMax !== '' && r.kcalMax !== undefined) ? ` · ≈ ${esc(r.kcalMin)}–${esc(r.kcalMax)} kcal` : '';
+    const tot = rows.reduce((a, r) => (r.kcalMin !== '' && r.kcalMax !== '' && r.kcalMax !== undefined) ? [a[0] + Number(r.kcalMin), a[1] + Number(r.kcalMax)] : a, [0, 0]);
     box.innerHTML = rows.map(r => `
       <div class="item">
-        <div class="meta"><span><span class="tag">${esc(r.momento || '—')}</span> ${esc(r.hora)}</span>
+        <div class="meta"><span><span class="tag">${esc(r.momento || '—')}</span> ${esc(r.hora)}${kc(r)}</span>
           <button class="del" data-id="${esc(r.id)}">borrar</button></div>
         <p>${esc(r.resumen || r.texto)}</p>
-      </div>`).join('');
+      </div>`).join('') + (tot[1] ? `<p class="meta" style="margin-top:10px"><strong>Total estimado hoy: ≈ ${tot[0]}–${tot[1]} kcal</strong></p>` : '');
   } catch (e) { box.innerHTML = `<p style="color:var(--mut)">${esc(e.message)}</p>`; }
 }
 $('list').addEventListener('click', async e => {
