@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#1f6f5c">
+<title>Diario de comidas</title>
+<style>
+  :root{--bg:#f6f5f1;--card:#fff;--ink:#1d2a26;--mut:#6b7772;--acc:#1f6f5c;--rec:#c8372d;--line:#e3e1da}
+  @media (prefers-color-scheme:dark){:root{--bg:#141a18;--card:#1d2522;--ink:#e8efec;--mut:#93a39c;--acc:#4fb79b;--rec:#e85b50;--line:#2c3733}}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,sans-serif}
+  main{max-width:560px;margin:0 auto;padding:16px}
+  header{display:flex;justify-content:space-between;align-items:center}
+  h1{font-size:20px;margin:0}
+  button{font:inherit;cursor:pointer}
+  .ico{background:none;border:0;font-size:22px;color:var(--ink)}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-top:14px}
+  #mic{display:block;margin:8px auto;width:120px;height:120px;border-radius:50%;border:0;background:var(--acc);color:#fff;font-size:44px;box-shadow:0 4px 14px #0003}
+  #mic.on{background:var(--rec);animation:pulse 1.2s infinite}
+  @keyframes pulse{50%{box-shadow:0 0 0 18px #c8372d22}}
+  #hint{text-align:center;color:var(--mut);margin:6px 0 0;min-height:22px}
+  textarea,input{width:100%;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px}
+  textarea{min-height:110px;resize:vertical}
+  .row{display:flex;gap:8px;margin-top:10px}
+  .row button{flex:1;padding:12px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+  .row .main{background:var(--acc);color:#fff;border-color:var(--acc);font-weight:600}
+  button:disabled{opacity:.5}
+  label{display:block;font-size:13px;color:var(--mut);margin:10px 0 4px}
+  .item{padding:10px 0;border-top:1px solid var(--line)}
+  .item:first-child{border-top:0}
+  .meta{font-size:13px;color:var(--mut);display:flex;justify-content:space-between;gap:8px}
+  .item p{margin:4px 0 0}
+  .del{background:none;border:0;color:var(--mut);font-size:13px;padding:0}
+  .tag{background:var(--bg);border-radius:6px;padding:1px 6px}
+  #cfg{display:none}
+  #pend{color:var(--mut);font-size:13px;margin-top:8px;text-align:center}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>🍽️ Diario de comidas</h1>
+    <button class="ico" id="gear" aria-label="Configuración">⚙️</button>
+  </header>
+
+  <section class="card" id="cfg">
+    <label for="url">URL del Apps Script (termina en /exec)</label>
+    <input id="url" inputmode="url" autocomplete="off" placeholder="https://script.google.com/macros/s/.../exec">
+    <label for="tok">Clave</label>
+    <input id="tok" type="password" autocomplete="off">
+    <div class="row"><button class="main" id="saveCfg">Guardar configuración</button></div>
+    <p style="font-size:13px;color:var(--mut)">Se guardan solo en este teléfono, no en la página ni en GitHub.</p>
+  </section>
+
+  <section class="card">
+    <button id="mic" aria-label="Grabar">🎙️</button>
+    <p id="hint">Tocá para empezar a hablar</p>
+    <label for="txt">Lo que dijiste (podés corregirlo)</label>
+    <textarea id="txt" placeholder="Ej: Para el almuerzo comí dos milanesas de pollo con puré y tomé un vaso de agua"></textarea>
+    <div class="row">
+      <button id="clear">Borrar</button>
+      <button class="main" id="save" disabled>Guardar</button>
+    </div>
+    <div id="pend"></div>
+  </section>
+
+  <section class="card">
+    <strong>Hoy</strong>
+    <div id="list"><p style="color:var(--mut)">Cargando…</p></div>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const LS = {
+  get: k => { try { return localStorage.getItem(k) || ''; } catch { return ''; } },
+  set: (k, v) => { try { localStorage.setItem(k, v); } catch {} }
+};
+const cfg = () => ({ url: LS.get('url'), token: LS.get('tok') });
+const pad = n => String(n).padStart(2, '0');
+const nowParts = () => { const d = new Date(); return { fecha: `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`, hora: `${pad(d.getHours())}:${pad(d.getMinutes())}` }; };
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+// ---------- Backend (Apps Script). text/plain evita el preflight de CORS ----------
+async function api(payload) {
+  const { url, token } = cfg();
+  if (!url || !token) throw new Error('Falta configurar la URL y la clave (⚙️).');
+  const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ ...payload, token }) });
+  const j = await r.json();
+  if (!j.ok) throw new Error(j.error || 'Error del servidor');
+  return j;
+}
+
+// ---------- Cola local por si no hay conexión ----------
+const queue = () => { try { return JSON.parse(LS.get('queue') || '[]'); } catch { return []; } };
+const setQueue = q => { LS.set('queue', JSON.stringify(q)); $('pend').textContent = q.length ? `${q.length} pendiente(s) de enviar` : ''; };
+async function flush() {
+  let q = queue();
+  while (q.length) {
+    try { await api({ action: 'save', ...q[0] }); q.shift(); setQueue(q); }
+    catch (e) { return; }
+  }
+}
+
+// ---------- Reconocimiento de voz ----------
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const ta = $('txt'), mic = $('mic'), hint = $('hint');
+let rec = null, listening = false, base = '';
+
+function setHint(t) { hint.textContent = t; }
+function refreshSave() { $('save').disabled = !ta.value.trim(); }
+ta.addEventListener('input', refreshSave);
+
+function startRec() {
+  if (!SR) { setHint('Este navegador no transcribe: usá el micrófono del teclado y escribí en el cuadro.'); ta.focus(); return; }
+  base = ta.value.trim();
+  rec = new SR();
+  rec.lang = 'es-AR'; rec.continuous = true; rec.interimResults = true;
+  rec.onresult = e => {
+    let t = '';
+    for (let i = 0; i < e.results.length; i++) t += e.results[i][0].transcript;
+    ta.value = (base + ' ' + t).trim();
+    refreshSave();
+  };
+  rec.onerror = e => {
+    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { listening = false; setHint('Permiso de micrófono denegado.'); }
+  };
+  rec.onend = () => {            // Chrome corta tras unos segundos de silencio: reanudamos
+    if (listening) { base = ta.value.trim(); try { rec.start(); } catch {} }
+    else { mic.classList.remove('on'); if (!hint.textContent.startsWith('Permiso')) setHint('Tocá para seguir hablando'); }
+  };
+  listening = true;
+  mic.classList.add('on'); setHint('Escuchando… tocá de nuevo para parar');
+  try { rec.start(); } catch {}
+}
+function stopRec() { listening = false; try { rec.stop(); } catch {} mic.classList.remove('on'); setHint('Revisá el texto y tocá Guardar'); }
+mic.addEventListener('click', () => listening ? stopRec() : startRec());
+$('clear').addEventListener('click', () => { if (listening) stopRec(); ta.value = ''; refreshSave(); setHint('Tocá para empezar a hablar'); });
+
+// ---------- Guardar ----------
+$('save').addEventListener('click', async () => {
+  if (listening) stopRec();
+  const texto = ta.value.trim(); if (!texto) return;
+  const entry = { texto, ...nowParts() };
+  $('save').disabled = true; setHint('Guardando…');
+  try {
+    await api({ action: 'save', ...entry });
+    ta.value = ''; setHint('✔ Guardado. Tocá para el siguiente.');
+    await flush();
+    loadList();
+  } catch (e) {
+    const q = queue(); q.push(entry); setQueue(q);
+    ta.value = ''; setHint('Sin conexión o error: quedó guardado en el teléfono y se reintenta. (' + e.message + ')');
+  }
+  refreshSave();
+});
+
+// ---------- Lista de hoy ----------
+async function loadList() {
+  const box = $('list');
+  try {
+    const { rows } = await api({ action: 'list', fecha: nowParts().fecha });
+    if (!rows.length) { box.innerHTML = '<p style="color:var(--mut)">Todavía no registraste nada hoy.</p>'; return; }
+    box.innerHTML = rows.map(r => `
+      <div class="item">
+        <div class="meta"><span><span class="tag">${esc(r.momento || '—')}</span> ${esc(r.hora)}</span>
+          <button class="del" data-id="${esc(r.id)}">borrar</button></div>
+        <p>${esc(r.resumen || r.texto)}</p>
+      </div>`).join('');
+  } catch (e) { box.innerHTML = `<p style="color:var(--mut)">${esc(e.message)}</p>`; }
+}
+$('list').addEventListener('click', async e => {
+  const id = e.target.dataset && e.target.dataset.id; if (!id) return;
+  if (!confirm('¿Borrar este registro?')) return;
+  try { await api({ action: 'delete', id }); loadList(); } catch (err) { alert(err.message); }
+});
+
+// ---------- Configuración ----------
+$('gear').addEventListener('click', () => { const c = $('cfg'); c.style.display = c.style.display === 'block' ? 'none' : 'block'; });
+$('saveCfg').addEventListener('click', () => {
+  LS.set('url', $('url').value.trim()); LS.set('tok', $('tok').value.trim());
+  $('cfg').style.display = 'none'; loadList(); flush();
+});
+$('url').value = LS.get('url'); $('tok').value = LS.get('tok');
+if (!cfg().url) $('cfg').style.display = 'block';
+setQueue(queue());
+if (cfg().url) { flush().then(loadList); } else { $('list').innerHTML = ''; }
+</script>
+</body>
+</html>
