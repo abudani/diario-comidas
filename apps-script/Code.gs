@@ -132,7 +132,10 @@ function estructurar(texto, hora) {
       muteHttpExceptions: true
     });
     if (r.getResponseCode() !== 200) { ULTIMO_ERROR = 'HTTP ' + r.getResponseCode() + ': ' + r.getContentText().slice(0, 300); return null; }
-    var t = JSON.parse(r.getContentText()).content[0].text;
+    var t = JSON.parse(r.getContentText()).content
+      .filter(function (b) { return b.type === 'text'; })
+      .map(function (b) { return b.text; }).join('');
+    if (!t) { ULTIMO_ERROR = 'Respuesta sin texto: ' + r.getContentText().slice(0, 300); return null; }
     var j = JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1));
     if (!j.items || !j.items.length) { ULTIMO_ERROR = 'La IA no devolvió alimentos'; return null; }
     return { momento: j.momento || momentoPorHora(hora), items: j.items };
