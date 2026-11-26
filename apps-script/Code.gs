@@ -22,6 +22,7 @@ function doPost(e) {
 
     if (body.action === 'list') return out({ ok: true, rows: listar(String(body.fecha)) });
     if (body.action === 'resumen') return out({ ok: true, dias: resumen() });
+    if (body.action === 'detalle') return out({ ok: true, datos: detalle() });
     if (body.action === 'delete') return out({ ok: true, borrados: borrar(String(body.id)) });
     if (body.action === 'save') return out(guardar(body));
     return out({ ok: false, error: 'Acción desconocida' });
@@ -149,8 +150,10 @@ function estructurar(texto, hora) {
     'Un ítem por alimento o bebida. En "cantidad" usá las palabras de la persona; no inventes cantidades que no dijo (dejá "" si no las dijo). ' +
     'Si no aclara el momento, deducilo por lo que dice o por la hora (' + hora + '). ' +
     '"notas" sirve para contexto relevante (con quién, dónde, hambre, ansiedad, etc.) si lo menciona. ' +
-    'Calorías: estimá un RANGO realista en kcal (kcal_min y kcal_max, números enteros) para la porción descripta. ' +
-    'Si la cantidad es vaga ("un poco", "un plato") el rango debe ser más ancho; si es precisa, más angosto. ' +
+    'Calorías: primero decidí la porción MÁS PROBABLE (si la persona no dio cantidad, asumí una porción típica de un adulto, ni la más chica ni la más grande) ' +
+    'y estimá las kcal de esa porción. Después devolvé un rango ESTRECHO alrededor de esa estimación (kcal_min y kcal_max, números enteros): ' +
+    'kcal_max no debe superar kcal_min x 1.3 (más o menos 15%), incluso si la cantidad es vaga; la duda se refleja en "porcion_supuesta", no ensanchando el rango. ' +
+    'Excepción: alimentos de muy pocas calorías (menos de 30 kcal), donde alcanza con un rango de hasta 10 kcal. ' +
     'En "porcion_supuesta" escribí en pocas palabras qué porción asumiste (ej. "2 milanesas medianas al horno, ~150 g c/u"). ' +
     'Si no hay forma razonable de estimar, poné 0 en ambos.';
   try {
@@ -190,14 +193,19 @@ function prueba() {
  * Vuelve a ordenar y estimar calorías de los audios que no se ordenaron
  * o que todavía no tienen calorías. Correr desde el editor.
  */
-function reprocesar() {
+function reprocesar() { procesarPendientes(false); }
+
+/** Recalcula TODOS los audios (útil cuando se cambia el criterio de calorías). Correr desde el editor. */
+function recalcularTodo() { procesarPendientes(true); }
+
+function procesarPendientes(todo) {
   var reg = hoja(HOJA_REGISTRO, COLS_REGISTRO);
   var ali = hoja(HOJA_ALIMENTOS, COLS_ALIMENTOS);
   var n = reg.getLastRow() - 1;
   if (n < 1) return;
   var datos = reg.getRange(2, 1, n, COLS_REGISTRO.length).getDisplayValues();
   datos.forEach(function (r, k) {
-    if (r[6] === 'sí' && r[8] !== '') return; // ya está completo
+    if (!todo && r[6] === 'sí' && r[8] !== '') return; // ya está completo
     var est = estructurar(r[4], r[2]);
     var fila = k + 2;
     if (!est) { reg.getRange(fila, 8).setValue(ULTIMO_ERROR); return; }
@@ -235,4 +243,17 @@ function resumen() {
     var d = dias[f];
     return { fecha: d.fecha, min: d.min, max: d.max, comidas: Object.keys(d.ids).length, cat: d.cat, mom: d.mom };
   });
+}
+
+/** Registros (una fila por audio) y alimentos, para armar el cuadro semanal y el día típico en la página. */
+function detalle() {
+  var reg = hoja(HOJA_REGISTRO, COLS_REGISTRO), ali = hoja(HOJA_ALIMENTOS, COLS_ALIMENTOS);
+  var nr = reg.getLastRow() - 1, na = ali.getLastRow() - 1;
+  var registros = nr < 1 ? [] : reg.getRange(2, 1, nr, COLS_REGISTRO.length).getDisplayValues().map(function (r) {
+    return { id: r[0], fecha: r[1], hora: r[2], momento: r[3], resumen: String(r[5] || r[4]).slice(0, 140), kmin: r[8], kmax: r[9] };
+  });
+  var alimentos = na < 1 ? [] : ali.getRange(2, 1, na, COLS_ALIMENTOS.length).getDisplayValues().map(function (r) {
+    return { id: r[0], fecha: r[1], hora: r[2], momento: r[3], alimento: r[4], cantidad: r[5], kmin: r[9], kmax: r[10] };
+  });
+  return { registros: registros, alimentos: alimentos };
 }

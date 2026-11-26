@@ -35,12 +35,38 @@
   .tag{background:var(--bg);border-radius:6px;padding:1px 6px}
   #cfg{display:none}
   #pend{color:var(--mut);font-size:13px;margin-top:8px;text-align:center}
-  .tabs{display:flex;gap:6px;margin-top:12px}
+  .tabs{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
   .tabs button{flex:1;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
   .tabs button.on{background:var(--acc);color:#fff;border-color:var(--acc);font-weight:600}
   .bar{display:flex;height:10px;border-radius:6px;background:var(--bg);overflow:hidden;margin:6px 0}
   .bar i{display:block;background:var(--acc)} .bar i.ext{background:var(--acc);opacity:.35}
   .chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px;font-size:12px}
+  .tabs.sub button{flex:1 1 28%;font-size:14px;padding:8px 4px}
+  .gwrap{overflow-x:auto}
+  .grid{width:100%;border-collapse:collapse;font-size:12px}
+  .grid th,.grid td{border:1px solid var(--line);padding:6px;vertical-align:top;text-align:left}
+  .grid th{background:var(--bg);font-weight:600}
+  .grid th.sl{min-width:84px}
+  .grid td{min-width:112px}
+  .grid i,.ce i{color:var(--mut);font-style:normal}
+  .ce{margin-bottom:6px}
+  .grid tr.tot td{font-weight:600;background:var(--bg)}
+  .rng{color:var(--mut);font-size:13px}
+  .wk{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:8px}
+  .wk button{background:none;border:0;color:var(--acc);font-size:14px}
+  .wk button:disabled{opacity:.3}
+  .acts{display:flex;gap:8px;margin-top:12px}
+  .acts button{flex:1;padding:12px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+  @media print{
+    body{background:#fff;color:#000}
+    header,.tabs,#vReg,#cfg,.acts,.wk button,.note{display:none!important}
+    #vRes{display:block!important}
+    .card{border:0;padding:0;background:#fff}
+    .gwrap{overflow:visible}
+    .grid th,.grid tr.tot td{background:#eee!important;color:#000}
+    .grid i,.ce i{color:#555}
+    @page{size:landscape;margin:10mm}
+  }
 </style>
 </head>
 <body>
@@ -80,11 +106,12 @@
   </div>
 
   <div id="vRes" style="display:none">
-    <nav class="tabs">
+    <nav class="tabs sub">
       <button data-m="dias" class="on">Días</button><button data-m="sem">Semanas</button><button data-m="mes">Meses</button>
+      <button data-m="cuad">Cuadro semana</button><button data-m="tipo">Día típico</button>
     </nav>
     <section class="card"><div id="resBody"><p style="color:var(--mut)">Cargando…</p></div></section>
-    <p style="font-size:12px;color:var(--mut);text-align:center">Semanas y meses: promedio por día, solo sobre los días con registros. Calorías = estimaciones.</p>
+    <p class="note" style="font-size:12px;color:var(--mut);text-align:center">Semanas y meses: promedio por día, solo sobre los días con registros. Calorías = estimaciones.</p>
   </div>
 </main>
 
@@ -179,14 +206,14 @@ async function loadList() {
   try {
     const { rows } = await api({ action: 'list', fecha: nowParts().fecha });
     if (!rows.length) { box.innerHTML = '<p style="color:var(--mut)">Todavía no registraste nada hoy.</p>'; return; }
-    const kc = r => (r.kcalMin !== '' && r.kcalMax !== '' && r.kcalMax !== undefined) ? ` · ≈ ${esc(r.kcalMin)}–${esc(r.kcalMax)} kcal` : '';
+    const kc = r => (r.kcalMin !== '' && r.kcalMax !== '' && r.kcalMax !== undefined) ? ` · ≈ ${fmt((Number(r.kcalMin) + Number(r.kcalMax)) / 2)} kcal` : '';
     const tot = rows.reduce((a, r) => (r.kcalMin !== '' && r.kcalMax !== '' && r.kcalMax !== undefined) ? [a[0] + Number(r.kcalMin), a[1] + Number(r.kcalMax)] : a, [0, 0]);
     box.innerHTML = rows.map(r => `
       <div class="item">
         <div class="meta"><span><span class="tag">${esc(r.momento || '—')}</span> ${esc(r.hora)}${kc(r)}</span>
           <button class="del" data-id="${esc(r.id)}">borrar</button></div>
         <p>${esc(r.resumen || r.texto)}</p>
-      </div>`).join('') + (tot[1] ? `<p class="meta" style="margin-top:10px"><strong>Total estimado hoy: ≈ ${tot[0]}–${tot[1]} kcal</strong></p>` : '');
+      </div>`).join('') + (tot[1] ? `<p class="meta" style="margin-top:10px"><strong>Total estimado hoy: ≈ ${fmt((tot[0] + tot[1]) / 2)} kcal</strong>&nbsp;<span class="rng">(${fmt(tot[0])}–${fmt(tot[1])})</span></p>` : '');
   } catch (e) { box.innerHTML = `<p style="color:var(--mut)">${esc(e.message)}</p>`; }
 }
 $('list').addEventListener('click', async e => {
@@ -196,11 +223,12 @@ $('list').addEventListener('click', async e => {
 });
 
 // ---------- Pestañas y Resumen ----------
-let resData = null, resMode = 'dias';
+let resData = null, detData = null, resMode = 'dias', weekOff = 0, shareInfo = { title: '', text: '' };
 const fmt = n => Math.round(n).toLocaleString('es-AR');
 const parseF = f => { const [y, m, d] = f.split('-').map(Number); return new Date(y, m - 1, d); };
 const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const ddmm = d => `${pad(d.getDate())}/${pad(d.getMonth() + 1)}`;
+const ensure = (o, k, v) => o[k] || (o[k] = v);
 function mondayOf(d) { const x = new Date(d); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; }
 
 function groupBy(mode, days) {
@@ -228,8 +256,98 @@ function bar(min, max, top) {
   const a = min / top * 100, b = Math.max(max / top * 100 - a, 0);
   return `<div class="bar"><i style="width:${a}%"></i><i class="ext" style="width:${b}%"></i></div>`;
 }
+
+// --- Momentos del día (con colaciones "en el medio", según la hora) ---
+const DIAS = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
+const SLOTS = ['Desayuno', 'Colación media mañana', 'Almuerzo', 'Colación media tarde', 'Merienda', 'Cena', 'Colación noche'];
+const hmin = h => { const [a, b] = String(h || '0:0').split(':').map(Number); return a * 60 + (b || 0); };
+const hhmm = m => { const t = Math.round(m); return `${pad(Math.floor(t / 60) % 24)}:${pad(t % 60)}`; };
+function slotOf(momento, hora) {
+  if (['Desayuno', 'Almuerzo', 'Merienda', 'Cena'].includes(momento)) return momento;
+  const t = hmin(hora);
+  if (t < 12 * 60 + 30) return SLOTS[1];
+  if (t < 19 * 60 + 30) return SLOTS[3];
+  return SLOTS[6];
+}
+const kmid = e => (e.kmin !== '' && e.kmax !== '' && e.kmin !== undefined) ? (Number(e.kmin) + Number(e.kmax)) / 2 : null;
+const actsHtml = '<div class="acts"><button data-act="share">Compartir texto</button><button data-act="print">Imprimir / PDF</button></div>';
+
+function weekDates(off) {
+  const m = mondayOf(new Date()); m.setDate(m.getDate() + 7 * off);
+  return DIAS.map((_, i) => { const d = new Date(m); d.setDate(d.getDate() + i); return d; });
+}
+
+function renderSemana() {
+  const box = $('resBody'); if (!detData) return;
+  const dates = weekDates(weekOff), keys = dates.map(ymd);
+  const regs = detData.registros.filter(r => keys.includes(r.fecha));
+  const label = `${ddmm(dates[0])} – ${ddmm(dates[6])}`;
+  const nav = `<div class="wk"><button data-wk="-1">‹ anterior</button><strong>Semana ${label}</strong><button data-wk="1" ${weekOff >= 0 ? 'disabled' : ''}>siguiente ›</button></div>`;
+  shareInfo = { title: `Comidas semana ${label}`, text: '' };
+  if (!regs.length) { box.innerHTML = nav + '<p style="color:var(--mut)">No hay registros en esta semana.</p>'; return; }
+
+  const by = {};
+  regs.forEach(r => ensure(ensure(by, slotOf(r.momento, r.hora), {}), r.fecha, []).push(r));
+  const slots = SLOTS.filter(s => by[s]);
+  const dayTot = k => regs.filter(r => r.fecha === k).reduce((a, r) => a + (kmid(r) || 0), 0);
+  const entry = e => `<div class="ce"><b>${esc(e.hora)}</b> ${esc(e.resumen)}${kmid(e) !== null ? ` <i>≈ ${fmt(kmid(e))} kcal</i>` : ''}</div>`;
+
+  const head = '<tr><th></th>' + dates.map((d, i) => `<th>${DIAS[i]} ${ddmm(d)}</th>`).join('') + '</tr>';
+  const rows = slots.map(s => `<tr><th class="sl">${esc(s)}</th>` +
+    keys.map(k => `<td>${(by[s][k] || []).slice().sort((a, b) => a.hora < b.hora ? -1 : 1).map(entry).join('')}</td>`).join('') + '</tr>').join('');
+  const tot = '<tr class="tot"><td>Total del día</td>' + keys.map(k => `<td>${dayTot(k) ? '≈ ' + fmt(dayTot(k)) + ' kcal' : ''}</td>`).join('') + '</tr>';
+  box.innerHTML = nav + `<div class="gwrap"><table class="grid"><thead>${head}</thead><tbody>${rows}${tot}</tbody></table></div>` + actsHtml;
+
+  let txt = `Comidas semana ${label}\n(calorías: estimaciones)\n`;
+  keys.forEach((k, i) => {
+    const rs = regs.filter(r => r.fecha === k).sort((a, b) => a.hora < b.hora ? -1 : 1);
+    if (!rs.length) return;
+    txt += `\n${DIAS[i]} ${ddmm(dates[i])}\n`;
+    rs.forEach(r => { txt += `- ${slotOf(r.momento, r.hora)} ${r.hora}: ${r.resumen}${kmid(r) !== null ? ` (≈ ${fmt(kmid(r))} kcal)` : ''}\n`; });
+    txt += `Total del día: ≈ ${fmt(dayTot(k))} kcal\n`;
+  });
+  shareInfo.text = txt;
+}
+
+function renderTipico() {
+  const box = $('resBody'); if (!detData) return;
+  const N = new Set(detData.registros.map(r => r.fecha)).size;
+  shareInfo = { title: 'Mi día típico de comidas', text: '' };
+  if (!N) { box.innerHTML = '<p style="color:var(--mut)">Todavía no hay registros.</p>'; return; }
+
+  const st = {};
+  const get = s => ensure(st, s, { dias: new Set(), horas: [], kc: {}, foods: {} });
+  detData.registros.forEach(r => {
+    const o = get(slotOf(r.momento, r.hora)); o.dias.add(r.fecha); o.horas.push(hmin(r.hora));
+    const k = kmid(r); if (k !== null) o.kc[r.fecha] = (o.kc[r.fecha] || 0) + k;
+  });
+  detData.alimentos.forEach(a => {
+    const name = (a.alimento || '').trim(); if (!name) return;
+    ensure(get(slotOf(a.momento, a.hora)).foods, name.toLowerCase(), { label: name, dias: new Set() }).dias.add(a.fecha);
+  });
+
+  let total = 0, txt = `Mi día típico (basado en ${N} día(s) de registro)\n(calorías: estimaciones)\n\n`;
+  const rows = SLOTS.filter(s => st[s]).map(s => {
+    const o = st[s], nd = o.dias.size;
+    const hora = hhmm(o.horas.reduce((a, b) => a + b, 0) / o.horas.length);
+    const kcs = Object.values(o.kc), kavg = kcs.length ? kcs.reduce((a, b) => a + b, 0) / kcs.length : null;
+    if (kavg !== null) total += kavg * nd / N;
+    const foods = Object.values(o.foods).sort((a, b) => b.dias.size - a.dias.size).slice(0, 8);
+    const ftxt = foods.map(f => f.label + (f.dias.size > 1 ? ` (${f.dias.size})` : '')).join(', ');
+    txt += `${s} (~${hora}, ${nd} de ${N} días): ${ftxt}${kavg !== null ? ` — ≈ ${fmt(kavg)} kcal` : ''}\n`;
+    return `<tr><th class="sl">${esc(s)}</th><td>~${hora}<br><i>${nd} de ${N} días</i></td><td>${esc(ftxt)}</td><td>${kavg !== null ? '≈ ' + fmt(kavg) : ''}</td></tr>`;
+  }).join('');
+  txt += `\nTotal típico del día: ≈ ${fmt(total)} kcal\n`;
+  shareInfo.text = txt;
+  box.innerHTML = `<p class="meta" style="margin:0 0 8px"><strong>Día típico</strong><span>sobre ${N} día(s) con registro</span></p>` +
+    `<div class="gwrap"><table class="grid"><thead><tr><th>Momento</th><th>Hora</th><th>Qué suele comer</th><th>Kcal</th></tr></thead><tbody>${rows}` +
+    `<tr class="tot"><td colspan="3">Total típico del día</td><td>≈ ${fmt(total)}</td></tr></tbody></table></div>` + actsHtml;
+}
+
 function renderRes() {
   const box = $('resBody');
+  if (resMode === 'cuad') return renderSemana();
+  if (resMode === 'tipo') return renderTipico();
   if (!resData) return;
   const days = resData.slice().sort((a, b) => a.fecha < b.fecha ? 1 : -1);
   if (!days.length) { box.innerHTML = '<p style="color:var(--mut)">Todavía no hay datos con calorías.</p>'; return; }
@@ -241,7 +359,8 @@ function renderRes() {
     <div class="item">
       <div class="meta"><strong>${esc(i.label)}</strong>
         <span>${resMode === 'dias' ? fmt(i.a.com) + ' comida(s)' : i.n + ' día(s) con registro'}</span></div>
-      <p style="font-size:20px;margin:2px 0"><strong>${fmt(i.a.min)}–${fmt(i.a.max)}</strong> kcal${resMode === 'dias' ? '' : ' por día'}</p>
+      <p style="font-size:20px;margin:2px 0"><strong>≈ ${fmt((i.a.min + i.a.max) / 2)}</strong> kcal${resMode === 'dias' ? '' : ' por día'}
+        <span class="rng">(${fmt(i.a.min)}–${fmt(i.a.max)})</span></p>
       ${bar(i.a.min, i.a.max, top)}
       <div class="chips">${chips(i.a.mom, i.n)}</div>
       <div class="chips">${chips(i.a.cat, i.n)}</div>
@@ -249,8 +368,17 @@ function renderRes() {
 }
 async function loadRes() {
   $('resBody').innerHTML = '<p style="color:var(--mut)">Cargando…</p>';
-  try { resData = (await api({ action: 'resumen' })).dias; renderRes(); }
-  catch (e) { $('resBody').innerHTML = `<p style="color:var(--mut)">${esc(e.message)}</p>`; }
+  try {
+    if (resMode === 'cuad' || resMode === 'tipo') detData = (await api({ action: 'detalle' })).datos;
+    else resData = (await api({ action: 'resumen' })).dias;
+    renderRes();
+  } catch (e) { $('resBody').innerHTML = `<p style="color:var(--mut)">${esc(e.message)}</p>`; }
+}
+async function shareText(title, text) {
+  try { if (navigator.share) { await navigator.share({ title, text }); return; } }
+  catch (e) { if (e && e.name === 'AbortError') return; }
+  try { await navigator.clipboard.writeText(text); alert('Copiado. Pegalo en un mensaje o mail.'); }
+  catch { prompt('Copiá este texto:', text); }
 }
 function showTab(res) {
   $('vReg').style.display = res ? 'none' : 'block'; $('vRes').style.display = res ? 'block' : 'none';
@@ -262,8 +390,14 @@ $('tRes').addEventListener('click', () => showTab(true));
 document.querySelectorAll('#vRes .tabs button').forEach(b => b.addEventListener('click', () => {
   resMode = b.dataset.m;
   document.querySelectorAll('#vRes .tabs button').forEach(x => x.classList.toggle('on', x === b));
-  renderRes();
+  loadRes();
 }));
+$('resBody').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.wk) { weekOff = Math.min(0, weekOff + Number(b.dataset.wk)); renderSemana(); }
+  else if (b.dataset.act === 'print') window.print();
+  else if (b.dataset.act === 'share') shareText(shareInfo.title, shareInfo.text);
+});
 
 // ---------- Configuración ----------
 $('gear').addEventListener('click', () => { const c = $('cfg'); c.style.display = c.style.display === 'block' ? 'none' : 'block'; });
