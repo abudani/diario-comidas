@@ -163,7 +163,7 @@ function reprocesar() {
     var fila = k + 2;
     if (!est) { reg.getRange(fila, 8).setValue(ULTIMO_ERROR); return; }
     est.items.forEach(function (i) {
-      ali.appendRow([r[0], r[1], r[2], r[3], i.alimento || '', i.cantidad || '', i.preparacion || '', i.categoria || '', i.notas || '']);
+      ali.appendRow([r[0], r[1], r[2], est.momento, i.alimento || '', i.cantidad || '', i.preparacion || '', i.categoria || '', i.notas || '']);
     });
     reg.getRange(fila, 4).setValue(est.momento);
     reg.getRange(fila, 6).setValue(est.items.map(function (i) { return (i.cantidad ? i.cantidad + ' ' : '') + i.alimento; }).join(', '));
