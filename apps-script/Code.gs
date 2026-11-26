@@ -154,6 +154,10 @@ function estructurar(texto, hora) {
     'y estimá las kcal de esa porción. Después devolvé un rango ESTRECHO alrededor de esa estimación (kcal_min y kcal_max, números enteros): ' +
     'kcal_max no debe superar kcal_min x 1.3 (más o menos 15%), incluso si la cantidad es vaga; la duda se refleja en "porcion_supuesta", no ensanchando el rango. ' +
     'Excepción: alimentos de muy pocas calorías (menos de 30 kcal), donde alcanza con un rango de hasta 10 kcal. ' +
+    'Equivalencias de la persona para cantidades vagas (usalas siempre, tienen prioridad sobre cualquier porción "típica"): ' +
+    '"un poquito" o "una pizca" = 1 cucharada sopera rasa (~10 g) en alimentos secos o densos como avena, chía, semillas o frutos secos, y 1 cucharadita en condimentos, azúcar, aceite o miel; ' +
+    '"un poco" = 2 cucharadas soperas (~20 g) en alimentos secos o densos, y media porción chica (~100 g) en acompañamientos como arroz, puré o papa; ' +
+    '"unas rodajas" = 2 rodajas. ' +
     'En "porcion_supuesta" escribí en pocas palabras qué porción asumiste (ej. "2 milanesas medianas al horno, ~150 g c/u"). ' +
     'Si no hay forma razonable de estimar, poné 0 en ambos.';
   try {
