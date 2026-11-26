@@ -145,8 +145,8 @@ $('save').addEventListener('click', async () => {
   const entry = { texto, ...nowParts() };
   $('save').disabled = true; setHint('Guardando…');
   try {
-    await api({ action: 'save', ...entry });
-    ta.value = ''; setHint('✔ Guardado. Tocá para el siguiente.');
+    const res = await api({ action: 'save', ...entry });
+    ta.value = ''; setHint(res.estructurado ? '✔ Guardado. Tocá para el siguiente.' : '⚠ Guardado, pero sin ordenar: ' + res.aviso);
     await flush();
     loadList();
   } catch (e) {

@@ -9,9 +9,10 @@
 
 var HOJA_REGISTRO = 'Registro';   // una fila por audio
 var HOJA_ALIMENTOS = 'Alimentos'; // una fila por alimento (la que conviene analizar)
-var COLS_REGISTRO = ['ID', 'Fecha', 'Hora', 'Momento', 'Texto original', 'Resumen', 'Estructurado'];
+var COLS_REGISTRO = ['ID', 'Fecha', 'Hora', 'Momento', 'Texto original', 'Resumen', 'Estructurado', 'Error IA'];
 var COLS_ALIMENTOS = ['ID', 'Fecha', 'Hora', 'Momento', 'Alimento', 'Cantidad', 'Preparación', 'Categoría', 'Notas'];
 var MODELO = 'claude-haiku-5-5';
+var ULTIMO_ERROR = '';
 
 function doPost(e) {
   try {
@@ -60,7 +61,7 @@ function guardar(b) {
   var lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
-    hoja(HOJA_REGISTRO, COLS_REGISTRO).appendRow([id, fecha, hora, momento, texto, resumen, est ? 'sí' : 'no']);
+    hoja(HOJA_REGISTRO, COLS_REGISTRO).appendRow([id, fecha, hora, momento, texto, resumen, est ? 'sí' : 'no', est ? '' : ULTIMO_ERROR]);
     if (est) {
       var sh = hoja(HOJA_ALIMENTOS, COLS_ALIMENTOS);
       est.items.forEach(function (i) {
@@ -70,7 +71,7 @@ function guardar(b) {
   } finally {
     lock.releaseLock();
   }
-  return { ok: true, id: id, estructurado: !!est };
+  return { ok: true, id: id, estructurado: !!est, aviso: est ? '' : ULTIMO_ERROR };
 }
 
 function listar(fecha) {
@@ -111,8 +112,9 @@ function momentoPorHora(hora) {
 
 /** Ordena el texto hablado con Claude. Devuelve {momento, items[]} o null. */
 function estructurar(texto, hora) {
+  ULTIMO_ERROR = '';
   var key = PropertiesService.getScriptProperties().getProperty('ANTHROPIC_API_KEY');
-  if (!key) return null;
+  if (!key) { ULTIMO_ERROR = 'Falta la propiedad ANTHROPIC_API_KEY'; return null; }
   var sistema =
     'Sos un asistente que ordena el relato oral de lo que una persona comió o tomó. ' +
     'Respondé SOLO con JSON válido, sin texto extra, con esta forma: ' +
@@ -129,13 +131,13 @@ function estructurar(texto, hora) {
       payload: JSON.stringify({ model: MODELO, max_tokens: 1024, system: sistema, messages: [{ role: 'user', content: texto }] }),
       muteHttpExceptions: true
     });
-    if (r.getResponseCode() !== 200) { console.error(r.getContentText()); return null; }
+    if (r.getResponseCode() !== 200) { ULTIMO_ERROR = 'HTTP ' + r.getResponseCode() + ': ' + r.getContentText().slice(0, 300); return null; }
     var t = JSON.parse(r.getContentText()).content[0].text;
     var j = JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1));
-    if (!j.items || !j.items.length) return null;
+    if (!j.items || !j.items.length) { ULTIMO_ERROR = 'La IA no devolvió alimentos'; return null; }
     return { momento: j.momento || momentoPorHora(hora), items: j.items };
   } catch (err) {
-    console.error(err);
+    ULTIMO_ERROR = String(err).slice(0, 300);
     return null;
   }
 }
@@ -143,4 +145,26 @@ function estructurar(texto, hora) {
 /** Para probar desde el editor sin la app. */
 function prueba() {
   Logger.log(JSON.stringify(guardar({ texto: 'Almorcé dos milanesas de pollo con puré y un vaso de agua', fecha: '2026-11-26', hora: '13:10' })));
+}
+
+/** Vuelve a ordenar los audios que quedaron con Estructurado = "no". Correr desde el editor. */
+function reprocesar() {
+  var reg = hoja(HOJA_REGISTRO, COLS_REGISTRO);
+  var ali = hoja(HOJA_ALIMENTOS, COLS_ALIMENTOS);
+  var n = reg.getLastRow() - 1;
+  if (n < 1) return;
+  var datos = reg.getRange(2, 1, n, COLS_REGISTRO.length).getDisplayValues();
+  datos.forEach(function (r, k) {
+    if (r[6] !== 'no') return;
+    var est = estructurar(r[4], r[2]);
+    var fila = k + 2;
+    if (!est) { reg.getRange(fila, 8).setValue(ULTIMO_ERROR); return; }
+    est.items.forEach(function (i) {
+      ali.appendRow([r[0], r[1], r[2], r[3], i.alimento || '', i.cantidad || '', i.preparacion || '', i.categoria || '', i.notas || '']);
+    });
+    reg.getRange(fila, 4).setValue(est.momento);
+    reg.getRange(fila, 6).setValue(est.items.map(function (i) { return (i.cantidad ? i.cantidad + ' ' : '') + i.alimento; }).join(', '));
+    reg.getRange(fila, 7).setValue('sí');
+    reg.getRange(fila, 8).setValue('');
+  });
 }
