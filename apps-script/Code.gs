@@ -21,6 +21,7 @@ function doPost(e) {
     if (!token || body.token !== token) return out({ ok: false, error: 'Clave incorrecta' });
 
     if (body.action === 'list') return out({ ok: true, rows: listar(String(body.fecha)) });
+    if (body.action === 'resumen') return out({ ok: true, dias: resumen() });
     if (body.action === 'delete') return out({ ok: true, borrados: borrar(String(body.id)) });
     if (body.action === 'save') return out(guardar(body));
     return out({ ok: false, error: 'Acción desconocida' });
@@ -208,5 +209,30 @@ function reprocesar() {
     reg.getRange(fila, 7).setValue('sí');
     reg.getRange(fila, 8).setValue('');
     reg.getRange(fila, 9, 1, 2).setValues([tot]);
+  });
+}
+
+/** Totales por día (desde la hoja Alimentos): kcal, comidas, y desglose por categoría y por momento. */
+function resumen() {
+  var sh = hoja(HOJA_ALIMENTOS, COLS_ALIMENTOS);
+  var n = sh.getLastRow() - 1;
+  if (n < 1) return [];
+  var v = sh.getRange(2, 1, n, COLS_ALIMENTOS.length).getDisplayValues();
+  var dias = {};
+  v.forEach(function (r) {
+    var f = r[1];
+    if (!f) return;
+    var d = dias[f] || (dias[f] = { fecha: f, min: 0, max: 0, ids: {}, cat: {}, mom: {} });
+    d.ids[r[0]] = 1;
+    var mn = Number(r[9]), mx = Number(r[10]);
+    if (r[9] === '' || r[10] === '' || !isFinite(mn) || !isFinite(mx)) return;
+    d.min += mn; d.max += mx;
+    var c = r[7] || 'Otro', m = r[3] || 'Otro';
+    var ac = d.cat[c] || (d.cat[c] = [0, 0]); ac[0] += mn; ac[1] += mx;
+    var am = d.mom[m] || (d.mom[m] = [0, 0]); am[0] += mn; am[1] += mx;
+  });
+  return Object.keys(dias).sort().map(function (f) {
+    var d = dias[f];
+    return { fecha: d.fecha, min: d.min, max: d.max, comidas: Object.keys(d.ids).length, cat: d.cat, mom: d.mom };
   });
 }

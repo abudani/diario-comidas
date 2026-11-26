@@ -35,6 +35,12 @@
   .tag{background:var(--bg);border-radius:6px;padding:1px 6px}
   #cfg{display:none}
   #pend{color:var(--mut);font-size:13px;margin-top:8px;text-align:center}
+  .tabs{display:flex;gap:6px;margin-top:12px}
+  .tabs button{flex:1;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+  .tabs button.on{background:var(--acc);color:#fff;border-color:var(--acc);font-weight:600}
+  .bar{display:flex;height:10px;border-radius:6px;background:var(--bg);overflow:hidden;margin:6px 0}
+  .bar i{display:block;background:var(--acc)} .bar i.ext{background:var(--acc);opacity:.35}
+  .chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px;font-size:12px}
 </style>
 </head>
 <body>
@@ -43,6 +49,7 @@
     <h1>🍽️ Diario de comidas</h1>
     <button class="ico" id="gear" aria-label="Configuración">⚙️</button>
   </header>
+  <nav class="tabs"><button id="tReg" class="on">Registrar</button><button id="tRes">Resumen</button></nav>
 
   <section class="card" id="cfg">
     <label for="url">URL del Apps Script (termina en /exec)</label>
@@ -53,6 +60,7 @@
     <p style="font-size:13px;color:var(--mut)">Se guardan solo en este teléfono, no en la página ni en GitHub.</p>
   </section>
 
+  <div id="vReg">
   <section class="card">
     <button id="mic" aria-label="Grabar">🎙️</button>
     <p id="hint">Tocá para empezar a hablar</p>
@@ -69,6 +77,15 @@
     <strong>Hoy</strong>
     <div id="list"><p style="color:var(--mut)">Cargando…</p></div>
   </section>
+  </div>
+
+  <div id="vRes" style="display:none">
+    <nav class="tabs">
+      <button data-m="dias" class="on">Días</button><button data-m="sem">Semanas</button><button data-m="mes">Meses</button>
+    </nav>
+    <section class="card"><div id="resBody"><p style="color:var(--mut)">Cargando…</p></div></section>
+    <p style="font-size:12px;color:var(--mut);text-align:center">Semanas y meses: promedio por día, solo sobre los días con registros. Calorías = estimaciones.</p>
+  </div>
 </main>
 
 <script>
@@ -177,6 +194,76 @@ $('list').addEventListener('click', async e => {
   if (!confirm('¿Borrar este registro?')) return;
   try { await api({ action: 'delete', id }); loadList(); } catch (err) { alert(err.message); }
 });
+
+// ---------- Pestañas y Resumen ----------
+let resData = null, resMode = 'dias';
+const fmt = n => Math.round(n).toLocaleString('es-AR');
+const parseF = f => { const [y, m, d] = f.split('-').map(Number); return new Date(y, m - 1, d); };
+const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const ddmm = d => `${pad(d.getDate())}/${pad(d.getMonth() + 1)}`;
+function mondayOf(d) { const x = new Date(d); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; }
+
+function groupBy(mode, days) {
+  const g = {};
+  days.forEach(day => {
+    const d = parseF(day.fecha); let key, label;
+    if (mode === 'sem') { const m = mondayOf(d), e = new Date(m); e.setDate(e.getDate() + 6); key = ymd(m); label = `Semana ${ddmm(m)} – ${ddmm(e)}`; }
+    else { key = day.fecha.slice(0, 7); label = d.toLocaleDateString('es-AR', { month: 'long', year: 'numeric' }); }
+    if (!g[key]) g[key] = { key, label, days: [] };
+    g[key].days.push(day);
+  });
+  return Object.values(g).sort((a, b) => a.key < b.key ? 1 : -1);
+}
+function addMap(dst, src) { for (const k in src) { if (!dst[k]) dst[k] = [0, 0]; dst[k][0] += src[k][0]; dst[k][1] += src[k][1]; } }
+function avg(days) {
+  const n = days.length, s = { min: 0, max: 0, com: 0, cat: {}, mom: {} };
+  days.forEach(d => { s.min += d.min; s.max += d.max; s.com += d.comidas; addMap(s.cat, d.cat); addMap(s.mom, d.mom); });
+  return { min: s.min / n, max: s.max / n, com: s.com / n, cat: s.cat, mom: s.mom, n };
+}
+function chips(map, n) {
+  return Object.entries(map).map(([k, v]) => [k, (v[0] + v[1]) / 2 / n]).sort((a, b) => b[1] - a[1])
+    .map(([k, v]) => `<span class="tag">${esc(k)} ${fmt(v)}</span>`).join('');
+}
+function bar(min, max, top) {
+  const a = min / top * 100, b = Math.max(max / top * 100 - a, 0);
+  return `<div class="bar"><i style="width:${a}%"></i><i class="ext" style="width:${b}%"></i></div>`;
+}
+function renderRes() {
+  const box = $('resBody');
+  if (!resData) return;
+  const days = resData.slice().sort((a, b) => a.fecha < b.fecha ? 1 : -1);
+  if (!days.length) { box.innerHTML = '<p style="color:var(--mut)">Todavía no hay datos con calorías.</p>'; return; }
+  const items = resMode === 'dias'
+    ? days.map(d => ({ label: parseF(d.fecha).toLocaleDateString('es-AR', { weekday: 'short', day: 'numeric', month: 'short' }), n: 1, a: avg([d]) }))
+    : groupBy(resMode, days).map(g => ({ label: g.label, n: g.days.length, a: avg(g.days) }));
+  const top = Math.max(...items.map(i => i.a.max), 1);
+  box.innerHTML = items.map(i => `
+    <div class="item">
+      <div class="meta"><strong>${esc(i.label)}</strong>
+        <span>${resMode === 'dias' ? fmt(i.a.com) + ' comida(s)' : i.n + ' día(s) con registro'}</span></div>
+      <p style="font-size:20px;margin:2px 0"><strong>${fmt(i.a.min)}–${fmt(i.a.max)}</strong> kcal${resMode === 'dias' ? '' : ' por día'}</p>
+      ${bar(i.a.min, i.a.max, top)}
+      <div class="chips">${chips(i.a.mom, i.n)}</div>
+      <div class="chips">${chips(i.a.cat, i.n)}</div>
+    </div>`).join('');
+}
+async function loadRes() {
+  $('resBody').innerHTML = '<p style="color:var(--mut)">Cargando…</p>';
+  try { resData = (await api({ action: 'resumen' })).dias; renderRes(); }
+  catch (e) { $('resBody').innerHTML = `<p style="color:var(--mut)">${esc(e.message)}</p>`; }
+}
+function showTab(res) {
+  $('vReg').style.display = res ? 'none' : 'block'; $('vRes').style.display = res ? 'block' : 'none';
+  $('tReg').classList.toggle('on', !res); $('tRes').classList.toggle('on', res);
+  if (res) loadRes();
+}
+$('tReg').addEventListener('click', () => showTab(false));
+$('tRes').addEventListener('click', () => showTab(true));
+document.querySelectorAll('#vRes .tabs button').forEach(b => b.addEventListener('click', () => {
+  resMode = b.dataset.m;
+  document.querySelectorAll('#vRes .tabs button').forEach(x => x.classList.toggle('on', x === b));
+  renderRes();
+}));
 
 // ---------- Configuración ----------
 $('gear').addEventListener('click', () => { const c = $('cfg'); c.style.display = c.style.display === 'block' ? 'none' : 'block'; });
