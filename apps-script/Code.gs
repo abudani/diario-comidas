@@ -73,10 +73,12 @@ function resumenDe(items) {
 }
 
 function guardar(b) {
+  if (b.id) return editar(b); // viene con id: es una corrección de un registro existente
   var texto = String(b.texto || '').trim();
   if (!texto) return { ok: false, error: 'Texto vacío' };
   var fecha = String(b.fecha), hora = String(b.hora);
-  var id = Utilities.getUuid().slice(0, 8);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha) || !/^\d{1,2}:\d{2}$/.test(hora)) return { ok: false, error: 'Fecha u hora inválida' };
+  var id = b._id || Utilities.getUuid().slice(0, 8);
 
   var est = estructurar(texto, hora); // null si falla
   var momento = est ? est.momento : momentoPorHora(hora);
@@ -260,4 +262,47 @@ function detalle() {
     return { id: r[0], fecha: r[1], hora: r[2], momento: r[3], alimento: r[4], cantidad: r[5], kmin: r[9], kmax: r[10] };
   });
   return { registros: registros, alimentos: alimentos };
+}
+
+/**
+ * Corrige un registro: puede cambiar el texto, el día o la hora de la comida.
+ * Si solo cambia el día o la hora, no se vuelve a estimar (las calorías quedan igual).
+ * Si cambia el texto, se vuelve a ordenar y estimar con Claude.
+ */
+function editar(b) {
+  var id = String(b.id), texto = String(b.texto || '').trim();
+  var fecha = String(b.fecha), hora = String(b.hora);
+  if (!texto) return { ok: false, error: 'Texto vacío' };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha) || !/^\d{1,2}:\d{2}$/.test(hora)) return { ok: false, error: 'Fecha u hora inválida' };
+
+  var reg = hoja(HOJA_REGISTRO, COLS_REGISTRO);
+  var n = reg.getLastRow() - 1, fila = -1, viejo = '';
+  if (n >= 1) {
+    var v = reg.getRange(2, 1, n, 5).getDisplayValues();
+    for (var k = 0; k < n; k++) {
+      if (v[k][0] === id) { fila = k + 2; viejo = String(v[k][4]).trim(); break; }
+    }
+  }
+  if (fila < 0) return { ok: false, error: 'No encontré ese registro (¿ya lo borraste?)' };
+
+  if (viejo === texto) { // solo cambió el día o la hora
+    var lock = LockService.getScriptLock();
+    lock.waitLock(20000);
+    try {
+      reg.getRange(fila, 2, 1, 2).setNumberFormat('@').setValues([[fecha, hora]]);
+      var ali = hoja(HOJA_ALIMENTOS, COLS_ALIMENTOS), m = ali.getLastRow() - 1;
+      if (m >= 1) {
+        var ids = ali.getRange(2, 1, m, 1).getDisplayValues();
+        for (var j = 0; j < m; j++) {
+          if (ids[j][0] === id) ali.getRange(j + 2, 2, 1, 2).setNumberFormat('@').setValues([[fecha, hora]]);
+        }
+      }
+    } finally {
+      lock.releaseLock();
+    }
+    return { ok: true, id: id, estructurado: true, aviso: '' };
+  }
+
+  borrar(id);
+  return guardar({ texto: texto, fecha: fecha, hora: hora, _id: id });
 }
