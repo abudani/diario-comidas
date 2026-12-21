@@ -3,10 +3,19 @@
  * Va pegado dentro del Google Sheet (Extensiones > Apps Script).
  *
  * Propiedades de la secuencia de comandos (Configuración del proyecto > Propiedades):
- *   TOKEN              (obligatoria) clave que escribís en la app
+ *   TOKEN              clave de la dueña del Sheet (usa las pestañas Registro y Alimentos)
  *   ANTHROPIC_API_KEY  (obligatoria para ordenar y estimar calorías)
+ *
+ * VARIOS PACIENTES: en la pestaña "Pacientes" (se crea sola) escribí un nombre por fila
+ * y corré el menú "Diario > Generar links de pacientes". Cada paciente recibe su clave
+ * y un link de activación; sus datos quedan en pestañas propias ("Registro - Nombre",
+ * "Alimentos - Nombre"). Para dar de baja a alguien: Activo = No.
  */
 
+var PAGINA = 'https://abudani.github.io/diario-comidas/';
+var HOJA_PACIENTES = 'Pacientes';
+var COLS_PACIENTES = ['Nombre', 'Clave', 'Activo', 'Link de activación', 'Creado'];
+// Se ajustan en cada pedido según quién escribe (dueña o paciente)
 var HOJA_REGISTRO = 'Registro';   // una fila por audio
 var HOJA_ALIMENTOS = 'Alimentos'; // una fila por alimento (la que conviene analizar)
 var COLS_REGISTRO = ['ID', 'Fecha', 'Hora', 'Momento', 'Texto original', 'Resumen', 'Estructurado', 'Error IA', 'Kcal mín', 'Kcal máx'];
@@ -17,8 +26,10 @@ var ULTIMO_ERROR = '';
 function doPost(e) {
   try {
     var body = JSON.parse(e.postData.contents);
-    var token = PropertiesService.getScriptProperties().getProperty('TOKEN');
-    if (!token || body.token !== token) return out({ ok: false, error: 'Clave incorrecta' });
+    var quien = resolverClave(String(body.token || ''));
+    if (!quien) return out({ ok: false, error: 'Clave incorrecta' });
+    HOJA_REGISTRO = quien.registro;
+    HOJA_ALIMENTOS = quien.alimentos;
 
     if (body.action === 'list') return out({ ok: true, rows: listar(String(body.fecha)) });
     if (body.action === 'resumen') return out({ ok: true, dias: resumen() });
@@ -29,6 +40,76 @@ function doPost(e) {
   } catch (err) {
     return out({ ok: false, error: String(err) });
   }
+}
+
+/** Devuelve {registro, alimentos} según la clave, o null si no es válida ni está activa. */
+function resolverClave(clave) {
+  if (!clave) return null;
+  var dueña = PropertiesService.getScriptProperties().getProperty('TOKEN');
+  if (dueña && clave === dueña) return { registro: 'Registro', alimentos: 'Alimentos' };
+  var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(HOJA_PACIENTES);
+  if (!sh || sh.getLastRow() < 2) return null;
+  var v = sh.getRange(2, 1, sh.getLastRow() - 1, 3).getDisplayValues();
+  for (var i = 0; i < v.length; i++) {
+    if (v[i][1] && v[i][1] === clave && String(v[i][2]).trim().toLowerCase() !== 'no') {
+      var n = nombreSeguro(v[i][0]);
+      if (!n) return null;
+      return { registro: 'Registro - ' + n, alimentos: 'Alimentos - ' + n };
+    }
+  }
+  return null;
+}
+
+/** Nombre apto para pestaña (sin caracteres que Sheets no permite). */
+function nombreSeguro(nombre) {
+  return String(nombre || '').replace(/[\[\]*?:\/\\]/g, '').replace(/\s+/g, ' ').trim().slice(0, 40);
+}
+
+/** Menú en el Sheet. */
+function onOpen() {
+  SpreadsheetApp.getUi().createMenu('Diario').addItem('Generar links de pacientes', 'generarLinks').addToUi();
+}
+
+/**
+ * Lee la pestaña Pacientes: a cada nombre sin clave le crea una clave y su link de activación.
+ * Las filas que ya tienen clave no se tocan.
+ */
+function generarLinks() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sh = ss.getSheetByName(HOJA_PACIENTES);
+  if (!sh) {
+    sh = ss.insertSheet(HOJA_PACIENTES);
+    sh.appendRow(COLS_PACIENTES);
+    sh.setFrozenRows(1);
+    estiloEncabezado(sh, COLS_PACIENTES);
+    sh.setColumnWidth(4, 500);
+    aviso('Creé la pestaña "Pacientes". Escribí un nombre por fila en la columna A y volvé a correr "Generar links de pacientes".');
+    return;
+  }
+  var url = ScriptApp.getService().getUrl();
+  var n = sh.getLastRow() - 1, hechos = 0, problemas = [];
+  if (n < 1) { aviso('No hay nombres en la pestaña Pacientes.'); return; }
+  var v = sh.getRange(2, 1, n, COLS_PACIENTES.length).getDisplayValues();
+  var usados = {};
+  v.forEach(function (r) { var s = nombreSeguro(r[0]).toLowerCase(); if (s && r[1]) usados[s] = 1; });
+  v.forEach(function (r, k) {
+    if (!r[0] || r[1]) return;
+    var s = nombreSeguro(r[0]).toLowerCase();
+    if (!s) { problemas.push('fila ' + (k + 2) + ': nombre inválido'); return; }
+    if (usados[s]) { problemas.push('fila ' + (k + 2) + ': el nombre "' + r[0] + '" ya existe'); return; }
+    usados[s] = 1;
+    var clave = (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '').slice(0, 28);
+    var link = PAGINA + '#u=' + encodeURIComponent(url) + '&t=' + clave;
+    sh.getRange(k + 2, 2, 1, 4).setValues([[clave, 'Sí', link, Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd')]]);
+    hoja('Registro - ' + nombreSeguro(r[0]), COLS_REGISTRO);
+    hoja('Alimentos - ' + nombreSeguro(r[0]), COLS_ALIMENTOS);
+    hechos++;
+  });
+  aviso('Listo: ' + hechos + ' link(s) nuevo(s) en la columna D.' + (problemas.length ? '\nRevisar: ' + problemas.join('; ') : ''));
+}
+
+function aviso(msg) {
+  try { SpreadsheetApp.getUi().alert(msg); } catch (e) { Logger.log(msg); }
 }
 
 function out(obj) {
