@@ -86,8 +86,8 @@ function generarLinks() {
     aviso('Creé la pestaña "Pacientes". Escribí un nombre por fila en la columna A y volvé a correr "Generar links de pacientes".');
     return;
   }
-  // En cuentas de Workspace getUrl() devuelve /a/dominio/macros/...: ese link pide iniciar sesión y falla en el celular
-  var url = ScriptApp.getService().getUrl().replace(/\/a\/[^\/]+\/macros\//, '/macros/').replace(/\/dev$/, '/exec');
+  var url = urlApp();
+  if (!url) return;
   var n = sh.getLastRow() - 1, hechos = 0, problemas = [];
   if (n < 1) { aviso('No hay nombres en la pestaña Pacientes.'); return; }
   var v = sh.getRange(2, 1, n, COLS_PACIENTES.length).getDisplayValues();
@@ -107,6 +107,28 @@ function generarLinks() {
     hechos++;
   });
   aviso('Listo: ' + hechos + ' link(s) nuevo(s) en la columna D.' + (problemas.length ? '\nRevisar: ' + problemas.join('; ') : ''));
+}
+
+/**
+ * URL de la aplicación web (la que termina en /exec, de Implementar > Administrar implementaciones).
+ * getUrl() no es confiable (a veces devuelve otra dirección), así que se pide una vez y se guarda.
+ */
+function urlApp() {
+  var props = PropertiesService.getScriptProperties();
+  var url = props.getProperty('URL_APP');
+  if (url) return url;
+  try {
+    var r = SpreadsheetApp.getUi().prompt('URL de la aplicación web',
+      'Pegá la URL de Implementar > Administrar implementaciones > Aplicación web (termina en /exec):', SpreadsheetApp.getUi().ButtonSet.OK_CANCEL);
+    if (r.getSelectedButton() !== SpreadsheetApp.getUi().Button.OK) return '';
+    url = r.getResponseText().trim();
+  } catch (e) { return ''; }
+  if (!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(url)) {
+    aviso('Esa URL no parece válida. Tiene que ser como https://script.google.com/macros/s/…/exec (sin /a/dominio).');
+    return '';
+  }
+  props.setProperty('URL_APP', url);
+  return url;
 }
 
 function aviso(msg) {
