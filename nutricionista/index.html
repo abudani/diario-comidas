@@ -1,0 +1,481 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#1f6f5c">
+<title>Diario de comidas</title>
+<style>
+  :root{--bg:#f6f5f1;--card:#fff;--ink:#1d2a26;--mut:#6b7772;--acc:#1f6f5c;--rec:#c8372d;--line:#e3e1da}
+  @media (prefers-color-scheme:dark){:root{--bg:#141a18;--card:#1d2522;--ink:#e8efec;--mut:#93a39c;--acc:#4fb79b;--rec:#e85b50;--line:#2c3733}}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,sans-serif}
+  main{max-width:560px;margin:0 auto;padding:16px}
+  header{display:flex;justify-content:space-between;align-items:center}
+  h1{font-size:20px;margin:0}
+  button{font:inherit;cursor:pointer}
+  .ico{background:none;border:0;font-size:22px;color:var(--ink)}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-top:14px}
+  #mic{display:block;margin:8px auto;width:120px;height:120px;border-radius:50%;border:0;background:var(--acc);color:#fff;font-size:44px;box-shadow:0 4px 14px #0003}
+  #mic.on{background:var(--rec);animation:pulse 1.2s infinite}
+  @keyframes pulse{50%{box-shadow:0 0 0 18px #c8372d22}}
+  #hint{text-align:center;color:var(--mut);margin:6px 0 0;min-height:22px}
+  textarea,input{width:100%;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px}
+  textarea{min-height:110px;resize:vertical}
+  .row{display:flex;gap:8px;margin-top:10px}
+  .row button{flex:1;padding:12px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+  .row .main{background:var(--acc);color:#fff;border-color:var(--acc);font-weight:600}
+  button:disabled{opacity:.5}
+  label{display:block;font-size:13px;color:var(--mut);margin:10px 0 4px}
+  .item{padding:10px 0;border-top:1px solid var(--line)}
+  .item:first-child{border-top:0}
+  .meta{font-size:13px;color:var(--mut);display:flex;justify-content:space-between;gap:8px}
+  .item p{margin:4px 0 0}
+  .del{background:none;border:0;color:var(--mut);font-size:13px;padding:0}
+  .tag{background:var(--bg);border-radius:6px;padding:1px 6px}
+  #cfg{display:none}
+  #pend{color:var(--mut);font-size:13px;margin-top:8px;text-align:center}
+  .tabs{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+  .tabs button{flex:1;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+  .tabs button.on{background:var(--acc);color:#fff;border-color:var(--acc);font-weight:600}
+  .bar{display:flex;height:10px;border-radius:6px;background:var(--bg);overflow:hidden;margin:6px 0}
+  .bar i{display:block;background:var(--acc)} .bar i.ext{background:var(--acc);opacity:.35}
+  .chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px;font-size:12px}
+  .tabs.sub button{flex:1 1 28%;font-size:14px;padding:8px 4px}
+  .gwrap{overflow-x:auto}
+  .grid{width:100%;border-collapse:collapse;font-size:12px}
+  .grid th,.grid td{border:1px solid var(--line);padding:6px;vertical-align:top;text-align:left}
+  .grid th{background:var(--bg);font-weight:600}
+  .grid th.sl{min-width:84px}
+  .grid td{min-width:112px}
+  .grid i,.ce i{color:var(--mut);font-style:normal}
+  .ce{margin-bottom:6px}
+  .grid tr.tot td{font-weight:600;background:var(--bg)}
+  .rng{color:var(--mut);font-size:13px}
+  .wk{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:8px}
+  .wk button{background:none;border:0;color:var(--acc);font-size:14px}
+  .wk button:disabled{opacity:.3}
+  .acts{display:flex;gap:8px;margin-top:12px}
+  .acts button{flex:1;padding:12px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+  @media print{
+    body{background:#fff;color:#000}
+    header,.tabs,#vReg,#cfg,.acts,.wk button,.note{display:none!important}
+    #vRes{display:block!important}
+    .card{border:0;padding:0;background:#fff}
+    .gwrap{overflow:visible}
+    .grid th,.grid tr.tot td{background:#eee!important;color:#000}
+    .grid i,.ce i{color:#555}
+    @page{size:landscape;margin:10mm}
+  }
+  .when{display:flex;gap:8px}
+  .when>div:first-child{flex:1}
+  .when>div:last-child{width:120px}
+  .warnnote{margin:6px 0 0;font-size:13px;color:#b25e00}
+  .lnk{background:none;border:0;color:var(--acc);padding:0;font-size:13px;text-decoration:underline}
+  .editbar{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:10px;padding:8px 10px;border-radius:10px;background:var(--bg);font-size:13px}
+  .editbar button{background:none;border:0;color:var(--acc)}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>🍽️ Diario de comidas</h1>
+    <button class="ico" id="gear" aria-label="Configuración">⚙️</button>
+  </header>
+  <nav class="tabs"><button id="tReg" class="on">Registrar</button><button id="tRes">Resumen</button></nav>
+
+  <section class="card" id="cfg">
+    <label for="url">URL del Apps Script (termina en /exec)</label>
+    <input id="url" inputmode="url" autocomplete="off" placeholder="https://script.google.com/macros/s/.../exec">
+    <label for="tok">Clave</label>
+    <input id="tok" type="password" autocomplete="off">
+    <div class="row"><button class="main" id="saveCfg">Guardar configuración</button></div>
+    <p style="font-size:13px;color:var(--mut)">Se guardan solo en este teléfono, no en la página ni en GitHub.</p>
+  </section>
+
+  <div id="vReg">
+  <section class="card">
+    <button id="mic" aria-label="Grabar">🎙️</button>
+    <p id="hint">Tocá para empezar a hablar</p>
+    <div class="when">
+      <div><label for="fecha">Día de la comida</label><input type="date" id="fecha"></div>
+      <div><label for="hora">Hora</label><input type="time" id="hora"></div>
+    </div>
+    <p id="whenNote" class="warnnote"></p>
+    <div id="editBar" class="editbar" style="display:none"><span>✏️ Editando un registro: al guardar reemplaza al original.</span><button id="cancelEdit">Cancelar</button></div>
+    <label for="txt">Lo que dijiste (podés corregirlo)</label>
+    <textarea id="txt" placeholder="Ej: Para el almuerzo comí dos milanesas de pollo con puré y tomé un vaso de agua"></textarea>
+    <div class="row">
+      <button id="clear">Borrar</button>
+      <button class="main" id="save" disabled>Guardar</button>
+    </div>
+    <div id="pend"></div>
+  </section>
+
+  <section class="card">
+    <strong id="listTitle">Hoy</strong>
+    <div id="list"><p style="color:var(--mut)">Cargando…</p></div>
+  </section>
+  </div>
+
+  <div id="vRes" style="display:none">
+    <nav class="tabs sub">
+      <button data-m="dias" class="on">Días</button><button data-m="sem">Semanas</button><button data-m="mes">Meses</button>
+      <button data-m="cuad">Cuadro semana</button><button data-m="tipo">Día típico</button>
+    </nav>
+    <section class="card"><div id="resBody"><p style="color:var(--mut)">Cargando…</p></div></section>
+    <p class="note" style="font-size:12px;color:var(--mut);text-align:center">Semanas y meses: promedio por día, solo sobre los días con registros. Calorías = estimaciones.</p>
+  </div>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const LS = {
+  get: k => { try { return localStorage.getItem(k) || ''; } catch { return ''; } },
+  set: (k, v) => { try { localStorage.setItem(k, v); } catch {} }
+};
+const cfg = () => ({ url: LS.get('url'), token: LS.get('tok') });
+const pad = n => String(n).padStart(2, '0');
+const newCid = () => Array.from(crypto.getRandomValues(new Uint8Array(5)), b => b.toString(36).padStart(2, '0')).join('');
+const nowParts = () => { const d = new Date(); return { fecha: `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`, hora: `${pad(d.getHours())}:${pad(d.getMinutes())}` }; };
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+// ---------- Backend (Apps Script). text/plain evita el preflight de CORS ----------
+async function api(payload) {
+  const { url, token } = cfg();
+  if (!url || !token) throw new Error('Falta configurar la URL y la clave (⚙️).');
+  const r = await fetch(url, {
+    method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ ...payload, token }),
+    signal: AbortSignal.timeout ? AbortSignal.timeout(60000) : undefined
+  });
+  const j = await r.json();
+  if (!j.ok) throw new Error(j.error || 'Error del servidor');
+  return j;
+}
+
+// ---------- Cola local por si no hay conexión ----------
+const queue = () => { try { return JSON.parse(LS.get('queue') || '[]'); } catch { return []; } };
+const setQueue = q => { LS.set('queue', JSON.stringify(q)); $('pend').textContent = q.length ? `${q.length} pendiente(s) de enviar` : ''; };
+async function flush() {
+  let q = queue();
+  while (q.length) {
+    try { await api({ action: 'save', ...q[0] }); q.shift(); setQueue(q); }
+    catch (e) { return; }
+  }
+}
+
+// ---------- Reconocimiento de voz ----------
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const ta = $('txt'), mic = $('mic'), hint = $('hint');
+let rec = null, listening = false, base = '';
+
+function setHint(t) { hint.textContent = t; }
+function refreshSave() { $('save').disabled = !ta.value.trim(); }
+ta.addEventListener('input', refreshSave);
+
+function startRec() {
+  if (!SR) { setHint('Este navegador no transcribe: usá el micrófono del teclado y escribí en el cuadro.'); ta.focus(); return; }
+  base = ta.value.trim();
+  rec = new SR();
+  rec.lang = 'es-AR'; rec.continuous = true; rec.interimResults = true;
+  rec.onresult = e => {
+    let t = '';
+    for (let i = 0; i < e.results.length; i++) t += e.results[i][0].transcript;
+    ta.value = (base + ' ' + t).trim();
+    refreshSave();
+  };
+  rec.onerror = e => {
+    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { listening = false; setHint('Permiso de micrófono denegado.'); }
+  };
+  rec.onend = () => {            // Chrome corta tras unos segundos de silencio: reanudamos
+    if (listening) { base = ta.value.trim(); try { rec.start(); } catch {} }
+    else { mic.classList.remove('on'); if (!hint.textContent.startsWith('Permiso')) setHint('Tocá para seguir hablando'); }
+  };
+  listening = true;
+  mic.classList.add('on'); setHint('Escuchando… tocá de nuevo para parar');
+  try { rec.start(); } catch {}
+}
+function stopRec() { listening = false; try { rec.stop(); } catch {} mic.classList.remove('on'); setHint('Revisá el texto y tocá Guardar'); }
+mic.addEventListener('click', () => listening ? stopRec() : startRec());
+$('clear').addEventListener('click', () => { if (listening) stopRec(); ta.value = ''; refreshSave(); setHint('Tocá para empezar a hablar'); });
+
+// ---------- Día y hora de la comida ----------
+let auto = true, editId = null, lastRows = [];
+const fechaEl = $('fecha'), horaEl = $('hora');
+function updateNote() {
+  const f = fechaEl.value;
+  $('whenNote').innerHTML = (f && f !== nowParts().fecha)
+    ? `⚠ Estás cargando para el ${ddmm(parseF(f))} (no es hoy). <button class="lnk" data-hoy="1">Volver a hoy</button>` : '';
+}
+function resetWhen() { const n = nowParts(); fechaEl.value = n.fecha; horaEl.value = n.hora; auto = true; updateNote(); }
+fechaEl.addEventListener('change', () => {
+  if (!fechaEl.value || fechaEl.value === nowParts().fecha) resetWhen(); else { auto = false; updateNote(); }
+  loadList();
+});
+horaEl.addEventListener('change', () => { auto = false; });
+$('whenNote').addEventListener('click', e => { if (e.target.dataset.hoy) { resetWhen(); loadList(); } });
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && auto && !editId) { resetWhen(); if (cfg().url) loadList(); }
+});
+
+function startEdit(r) {
+  editId = r.id; ta.value = r.texto; fechaEl.value = r.fecha; horaEl.value = r.hora; auto = false;
+  $('editBar').style.display = 'flex'; updateNote(); refreshSave();
+  setHint('Corregí el texto, el día o la hora y tocá Guardar');
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+function stopEdit() { editId = null; $('editBar').style.display = 'none'; }
+$('cancelEdit').addEventListener('click', () => {
+  stopEdit(); ta.value = ''; refreshSave(); resetWhen(); loadList(); setHint('Tocá para empezar a hablar');
+});
+
+// ---------- Guardar ----------
+$('save').addEventListener('click', async () => {
+  if (listening) stopRec();
+  const texto = ta.value.trim(); if (!texto) return;
+  if (auto) { const n = nowParts(); fechaEl.value = n.fecha; horaEl.value = n.hora; }
+  const entry = { texto, fecha: fechaEl.value || nowParts().fecha, hora: horaEl.value || nowParts().hora };
+  if (editId) entry.id = editId; else entry.cid = newCid(); // cid: evita duplicados si el envío se repite
+  $('save').disabled = true;
+  setHint(editId ? 'Guardando cambios… (si cambiaste el texto vuelve a estimar y tarda unos segundos)' : 'Guardando…');
+  try {
+    const res = await api({ action: 'save', ...entry });
+    ta.value = ''; stopEdit();
+    setHint(res.estructurado ? '✔ Guardado. Tocá para el siguiente.' : '⚠ Guardado, pero sin ordenar: ' + res.aviso);
+    if (auto) resetWhen();
+    await flush();
+    loadList();
+  } catch (e) {
+    const q = queue(); q.push(entry); setQueue(q);
+    ta.value = ''; stopEdit();
+    setHint('Sin conexión o error: quedó guardado en el teléfono y se reintenta. (' + e.message + ')');
+  }
+  refreshSave();
+});
+
+// ---------- Lista del día elegido ----------
+async function loadList() {
+  const box = $('list'), hoy = nowParts().fecha, f = fechaEl.value || hoy, esHoy = f === hoy;
+  $('listTitle').textContent = esHoy ? 'Hoy' : `Día ${ddmm(parseF(f))}`;
+  try {
+    const { rows } = await api({ action: 'list', fecha: f });
+    lastRows = rows;
+    if (!rows.length) { box.innerHTML = `<p style="color:var(--mut)">Todavía no registraste nada ${esHoy ? 'hoy' : 'ese día'}.</p>`; return; }
+    const kc = r => (r.kcalMin !== '' && r.kcalMax !== '' && r.kcalMax !== undefined) ? ` · ≈ ${fmt((Number(r.kcalMin) + Number(r.kcalMax)) / 2)} kcal` : '';
+    const tot = rows.reduce((a, r) => (r.kcalMin !== '' && r.kcalMax !== '' && r.kcalMax !== undefined) ? [a[0] + Number(r.kcalMin), a[1] + Number(r.kcalMax)] : a, [0, 0]);
+    box.innerHTML = rows.map(r => `
+      <div class="item">
+        <div class="meta"><span><span class="tag">${esc(r.momento || '—')}</span> ${esc(r.hora)}${kc(r)}</span>
+          <span><button class="del" data-edit="${esc(r.id)}">editar</button> · <button class="del" data-id="${esc(r.id)}">borrar</button></span></div>
+        <p>${esc(r.resumen || r.texto)}</p>
+      </div>`).join('') + (tot[1] ? `<p class="meta" style="margin-top:10px"><strong>Total estimado ${esHoy ? 'hoy' : 'del día'}: ≈ ${fmt((tot[0] + tot[1]) / 2)} kcal</strong>&nbsp;<span class="rng">(${fmt(tot[0])}–${fmt(tot[1])})</span></p>` : '');
+  } catch (e) { box.innerHTML = `<p style="color:var(--mut)">${esc(e.message)}</p>`; }
+}
+$('list').addEventListener('click', async e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.edit) { const r = lastRows.find(x => x.id === b.dataset.edit); if (r) startEdit(r); return; }
+  const id = b.dataset.id; if (!id) return;
+  if (!confirm('¿Borrar este registro?')) return;
+  try { await api({ action: 'delete', id }); if (editId === id) { stopEdit(); ta.value = ''; refreshSave(); } loadList(); } catch (err) { alert(err.message); }
+});
+
+// ---------- Pestañas y Resumen ----------
+let resData = null, detData = null, resMode = 'dias', weekOff = 0, shareInfo = { title: '', text: '' };
+const fmt = n => Math.round(n).toLocaleString('es-AR');
+const parseF = f => { const [y, m, d] = f.split('-').map(Number); return new Date(y, m - 1, d); };
+const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const ddmm = d => `${pad(d.getDate())}/${pad(d.getMonth() + 1)}`;
+const ensure = (o, k, v) => o[k] || (o[k] = v);
+function mondayOf(d) { const x = new Date(d); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; }
+
+function groupBy(mode, days) {
+  const g = {};
+  days.forEach(day => {
+    const d = parseF(day.fecha); let key, label;
+    if (mode === 'sem') { const m = mondayOf(d), e = new Date(m); e.setDate(e.getDate() + 6); key = ymd(m); label = `Semana ${ddmm(m)} – ${ddmm(e)}`; }
+    else { key = day.fecha.slice(0, 7); label = d.toLocaleDateString('es-AR', { month: 'long', year: 'numeric' }); }
+    if (!g[key]) g[key] = { key, label, days: [] };
+    g[key].days.push(day);
+  });
+  return Object.values(g).sort((a, b) => a.key < b.key ? 1 : -1);
+}
+function addMap(dst, src) { for (const k in src) { if (!dst[k]) dst[k] = [0, 0]; dst[k][0] += src[k][0]; dst[k][1] += src[k][1]; } }
+function avg(days) {
+  const n = days.length, s = { min: 0, max: 0, com: 0, cat: {}, mom: {} };
+  days.forEach(d => { s.min += d.min; s.max += d.max; s.com += d.comidas; addMap(s.cat, d.cat); addMap(s.mom, d.mom); });
+  return { min: s.min / n, max: s.max / n, com: s.com / n, cat: s.cat, mom: s.mom, n };
+}
+function chips(map, n) {
+  return Object.entries(map).map(([k, v]) => [k, (v[0] + v[1]) / 2 / n]).sort((a, b) => b[1] - a[1])
+    .map(([k, v]) => `<span class="tag">${esc(k)} ${fmt(v)}</span>`).join('');
+}
+function bar(min, max, top) {
+  const a = min / top * 100, b = Math.max(max / top * 100 - a, 0);
+  return `<div class="bar"><i style="width:${a}%"></i><i class="ext" style="width:${b}%"></i></div>`;
+}
+
+// --- Momentos del día (con colaciones "en el medio", según la hora) ---
+const DIAS = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
+const SLOTS = ['Desayuno', 'Colación media mañana', 'Almuerzo', 'Colación media tarde', 'Merienda', 'Cena', 'Colación noche'];
+const hmin = h => { const [a, b] = String(h || '0:0').split(':').map(Number); return a * 60 + (b || 0); };
+const hhmm = m => { const t = Math.round(m); return `${pad(Math.floor(t / 60) % 24)}:${pad(t % 60)}`; };
+function slotOf(momento, hora) {
+  if (['Desayuno', 'Almuerzo', 'Merienda', 'Cena'].includes(momento)) return momento;
+  const t = hmin(hora);
+  if (t < 12 * 60 + 30) return SLOTS[1];
+  if (t < 19 * 60 + 30) return SLOTS[3];
+  return SLOTS[6];
+}
+const kmid = e => (e.kmin !== '' && e.kmax !== '' && e.kmin !== undefined) ? (Number(e.kmin) + Number(e.kmax)) / 2 : null;
+const actsHtml = '<div class="acts"><button data-act="share">Compartir texto</button><button data-act="print">Imprimir / PDF</button></div>';
+
+function weekDates(off) {
+  const m = mondayOf(new Date()); m.setDate(m.getDate() + 7 * off);
+  return DIAS.map((_, i) => { const d = new Date(m); d.setDate(d.getDate() + i); return d; });
+}
+
+function renderSemana() {
+  const box = $('resBody'); if (!detData) return;
+  const dates = weekDates(weekOff), keys = dates.map(ymd);
+  const regs = detData.registros.filter(r => keys.includes(r.fecha));
+  const label = `${ddmm(dates[0])} – ${ddmm(dates[6])}`;
+  const nav = `<div class="wk"><button data-wk="-1">‹ anterior</button><strong>Semana ${label}</strong><button data-wk="1" ${weekOff >= 0 ? 'disabled' : ''}>siguiente ›</button></div>`;
+  shareInfo = { title: `Comidas semana ${label}`, text: '' };
+  if (!regs.length) { box.innerHTML = nav + '<p style="color:var(--mut)">No hay registros en esta semana.</p>'; return; }
+
+  const by = {};
+  regs.forEach(r => ensure(ensure(by, slotOf(r.momento, r.hora), {}), r.fecha, []).push(r));
+  const slots = SLOTS.filter(s => by[s]);
+  const dayTot = k => regs.filter(r => r.fecha === k).reduce((a, r) => a + (kmid(r) || 0), 0);
+  const entry = e => `<div class="ce"><b>${esc(e.hora)}</b> ${esc(e.resumen)}${kmid(e) !== null ? ` <i>≈ ${fmt(kmid(e))} kcal</i>` : ''}</div>`;
+
+  const head = '<tr><th></th>' + dates.map((d, i) => `<th>${DIAS[i]} ${ddmm(d)}</th>`).join('') + '</tr>';
+  const rows = slots.map(s => `<tr><th class="sl">${esc(s)}</th>` +
+    keys.map(k => `<td>${(by[s][k] || []).slice().sort((a, b) => a.hora < b.hora ? -1 : 1).map(entry).join('')}</td>`).join('') + '</tr>').join('');
+  const tot = '<tr class="tot"><td>Total del día</td>' + keys.map(k => `<td>${dayTot(k) ? '≈ ' + fmt(dayTot(k)) + ' kcal' : ''}</td>`).join('') + '</tr>';
+  box.innerHTML = nav + `<div class="gwrap"><table class="grid"><thead>${head}</thead><tbody>${rows}${tot}</tbody></table></div>` + actsHtml;
+
+  let txt = `Comidas semana ${label}\n(calorías: estimaciones)\n`;
+  keys.forEach((k, i) => {
+    const rs = regs.filter(r => r.fecha === k).sort((a, b) => a.hora < b.hora ? -1 : 1);
+    if (!rs.length) return;
+    txt += `\n${DIAS[i]} ${ddmm(dates[i])}\n`;
+    rs.forEach(r => { txt += `- ${slotOf(r.momento, r.hora)} ${r.hora}: ${r.resumen}${kmid(r) !== null ? ` (≈ ${fmt(kmid(r))} kcal)` : ''}\n`; });
+    txt += `Total del día: ≈ ${fmt(dayTot(k))} kcal\n`;
+  });
+  shareInfo.text = txt;
+}
+
+function renderTipico() {
+  const box = $('resBody'); if (!detData) return;
+  const N = new Set(detData.registros.map(r => r.fecha)).size;
+  shareInfo = { title: 'Mi día típico de comidas', text: '' };
+  if (!N) { box.innerHTML = '<p style="color:var(--mut)">Todavía no hay registros.</p>'; return; }
+
+  const st = {};
+  const get = s => ensure(st, s, { dias: new Set(), horas: [], kc: {}, foods: {} });
+  detData.registros.forEach(r => {
+    const o = get(slotOf(r.momento, r.hora)); o.dias.add(r.fecha); o.horas.push(hmin(r.hora));
+    const k = kmid(r); if (k !== null) o.kc[r.fecha] = (o.kc[r.fecha] || 0) + k;
+  });
+  detData.alimentos.forEach(a => {
+    const name = (a.alimento || '').trim(); if (!name) return;
+    ensure(get(slotOf(a.momento, a.hora)).foods, name.toLowerCase(), { label: name, dias: new Set() }).dias.add(a.fecha);
+  });
+
+  let total = 0, txt = `Mi día típico (basado en ${N} día(s) de registro)\n(calorías: estimaciones)\n\n`;
+  const rows = SLOTS.filter(s => st[s]).map(s => {
+    const o = st[s], nd = o.dias.size;
+    const hora = hhmm(o.horas.reduce((a, b) => a + b, 0) / o.horas.length);
+    const kcs = Object.values(o.kc), kavg = kcs.length ? kcs.reduce((a, b) => a + b, 0) / kcs.length : null;
+    if (kavg !== null) total += kavg * nd / N;
+    const foods = Object.values(o.foods).sort((a, b) => b.dias.size - a.dias.size).slice(0, 8);
+    const ftxt = foods.map(f => f.label + (f.dias.size > 1 ? ` (${f.dias.size})` : '')).join(', ');
+    txt += `${s} (~${hora}, ${nd} de ${N} días): ${ftxt}${kavg !== null ? ` — ≈ ${fmt(kavg)} kcal` : ''}\n`;
+    return `<tr><th class="sl">${esc(s)}</th><td>~${hora}<br><i>${nd} de ${N} días</i></td><td>${esc(ftxt)}</td><td>${kavg !== null ? '≈ ' + fmt(kavg) : ''}</td></tr>`;
+  }).join('');
+  txt += `\nTotal típico del día: ≈ ${fmt(total)} kcal\n`;
+  shareInfo.text = txt;
+  box.innerHTML = `<p class="meta" style="margin:0 0 8px"><strong>Día típico</strong><span>sobre ${N} día(s) con registro</span></p>` +
+    `<div class="gwrap"><table class="grid"><thead><tr><th>Momento</th><th>Hora</th><th>Qué suele comer</th><th>Kcal</th></tr></thead><tbody>${rows}` +
+    `<tr class="tot"><td colspan="3">Total típico del día</td><td>≈ ${fmt(total)}</td></tr></tbody></table></div>` + actsHtml;
+}
+
+function renderRes() {
+  const box = $('resBody');
+  if (resMode === 'cuad') return renderSemana();
+  if (resMode === 'tipo') return renderTipico();
+  if (!resData) return;
+  const days = resData.slice().sort((a, b) => a.fecha < b.fecha ? 1 : -1);
+  if (!days.length) { box.innerHTML = '<p style="color:var(--mut)">Todavía no hay datos con calorías.</p>'; return; }
+  const items = resMode === 'dias'
+    ? days.map(d => ({ label: parseF(d.fecha).toLocaleDateString('es-AR', { weekday: 'short', day: 'numeric', month: 'short' }), n: 1, a: avg([d]) }))
+    : groupBy(resMode, days).map(g => ({ label: g.label, n: g.days.length, a: avg(g.days) }));
+  const top = Math.max(...items.map(i => i.a.max), 1);
+  box.innerHTML = items.map(i => `
+    <div class="item">
+      <div class="meta"><strong>${esc(i.label)}</strong>
+        <span>${resMode === 'dias' ? fmt(i.a.com) + ' comida(s)' : i.n + ' día(s) con registro'}</span></div>
+      <p style="font-size:20px;margin:2px 0"><strong>≈ ${fmt((i.a.min + i.a.max) / 2)}</strong> kcal${resMode === 'dias' ? '' : ' por día'}
+        <span class="rng">(${fmt(i.a.min)}–${fmt(i.a.max)})</span></p>
+      ${bar(i.a.min, i.a.max, top)}
+      <div class="chips">${chips(i.a.mom, i.n)}</div>
+      <div class="chips">${chips(i.a.cat, i.n)}</div>
+    </div>`).join('');
+}
+async function loadRes() {
+  $('resBody').innerHTML = '<p style="color:var(--mut)">Cargando…</p>';
+  try {
+    if (resMode === 'cuad' || resMode === 'tipo') detData = (await api({ action: 'detalle' })).datos;
+    else resData = (await api({ action: 'resumen' })).dias;
+    renderRes();
+  } catch (e) { $('resBody').innerHTML = `<p style="color:var(--mut)">${esc(e.message)}</p>`; }
+}
+async function shareText(title, text) {
+  try { if (navigator.share) { await navigator.share({ title, text }); return; } }
+  catch (e) { if (e && e.name === 'AbortError') return; }
+  try { await navigator.clipboard.writeText(text); alert('Copiado. Pegalo en un mensaje o mail.'); }
+  catch { prompt('Copiá este texto:', text); }
+}
+function showTab(res) {
+  $('vReg').style.display = res ? 'none' : 'block'; $('vRes').style.display = res ? 'block' : 'none';
+  $('tReg').classList.toggle('on', !res); $('tRes').classList.toggle('on', res);
+  if (res) loadRes();
+}
+$('tReg').addEventListener('click', () => showTab(false));
+$('tRes').addEventListener('click', () => showTab(true));
+document.querySelectorAll('#vRes .tabs button').forEach(b => b.addEventListener('click', () => {
+  resMode = b.dataset.m;
+  document.querySelectorAll('#vRes .tabs button').forEach(x => x.classList.toggle('on', x === b));
+  loadRes();
+}));
+$('resBody').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.wk) { weekOff = Math.min(0, weekOff + Number(b.dataset.wk)); renderSemana(); }
+  else if (b.dataset.act === 'print') window.print();
+  else if (b.dataset.act === 'share') shareText(shareInfo.title, shareInfo.text);
+});
+
+// ---------- Configuración ----------
+$('gear').addEventListener('click', () => { const c = $('cfg'); c.style.display = c.style.display === 'block' ? 'none' : 'block'; });
+$('saveCfg').addEventListener('click', () => {
+  LS.set('url', $('url').value.trim()); LS.set('tok', $('tok').value.trim());
+  $('cfg').style.display = 'none'; loadList(); flush();
+});
+// Link de activación (#u=<url>&t=<clave>): se guarda una vez y se borra de la barra de direcciones
+(() => {
+  const h = new URLSearchParams(location.hash.slice(1));
+  const u = h.get('u'), t = h.get('t');
+  if (u && t && /^https:\/\/script\.google\.com\//.test(u)) {
+    LS.set('url', u); LS.set('tok', t);
+    history.replaceState(null, '', location.pathname + location.search);
+  }
+})();
+$('url').value = LS.get('url'); $('tok').value = LS.get('tok');
+if (!cfg().url) $('cfg').style.display = 'block';
+setQueue(queue());
+resetWhen();
+if (cfg().url) { flush().then(loadList); } else { $('list').innerHTML = ''; }
+</script>
+</body>
+</html>

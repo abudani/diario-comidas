@@ -462,15 +462,6 @@ $('saveCfg').addEventListener('click', () => {
   LS.set('url', $('url').value.trim()); LS.set('tok', $('tok').value.trim());
   $('cfg').style.display = 'none'; loadList(); flush();
 });
-// Link de activación (#u=<url>&t=<clave>): se guarda una vez y se borra de la barra de direcciones
-(() => {
-  const h = new URLSearchParams(location.hash.slice(1));
-  const u = h.get('u'), t = h.get('t');
-  if (u && t && /^https:\/\/script\.google\.com\//.test(u)) {
-    LS.set('url', u); LS.set('tok', t);
-    history.replaceState(null, '', location.pathname + location.search);
-  }
-})();
 $('url').value = LS.get('url'); $('tok').value = LS.get('tok');
 if (!cfg().url) $('cfg').style.display = 'block';
 setQueue(queue());
