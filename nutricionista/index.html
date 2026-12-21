@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#1f6f5c">
-<title>Diario de comidas</title>
+<meta name="theme-color" content="#2b5fa8">
+<title>Diario · Nutricionista</title>
 <style>
-  :root{--bg:#f6f5f1;--card:#fff;--ink:#1d2a26;--mut:#6b7772;--acc:#1f6f5c;--rec:#c8372d;--line:#e3e1da}
-  @media (prefers-color-scheme:dark){:root{--bg:#141a18;--card:#1d2522;--ink:#e8efec;--mut:#93a39c;--acc:#4fb79b;--rec:#e85b50;--line:#2c3733}}
+  :root{--bg:#f6f5f1;--card:#fff;--ink:#1d2a26;--mut:#6b7772;--acc:#2b5fa8;--rec:#c8372d;--line:#e3e1da}
+  @media (prefers-color-scheme:dark){:root{--bg:#141a18;--card:#1d2522;--ink:#e8efec;--mut:#93a39c;--acc:#7aa7e6;--rec:#e85b50;--line:#2c3733}}
   *{box-sizing:border-box}
   body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,sans-serif}
   main{max-width:560px;margin:0 auto;padding:16px}
@@ -79,7 +79,7 @@
 <body>
 <main>
   <header>
-    <h1>🍽️ Diario de comidas</h1>
+    <h1>🩺 Diario · Nutricionista</h1>
     <button class="ico" id="gear" aria-label="Configuración">⚙️</button>
   </header>
   <nav class="tabs"><button id="tReg" class="on">Registrar</button><button id="tRes">Resumen</button></nav>
@@ -131,8 +131,8 @@
 <script>
 const $ = id => document.getElementById(id);
 const LS = {
-  get: k => { try { return localStorage.getItem(k) || ''; } catch { return ''; } },
-  set: (k, v) => { try { localStorage.setItem(k, v); } catch {} }
+  get: k => { try { return localStorage.getItem('nu_' + k) || ''; } catch { return ''; } },
+  set: (k, v) => { try { localStorage.setItem('nu_' + k, v); } catch {} }
 };
 const cfg = () => ({ url: LS.get('url'), token: LS.get('tok') });
 const pad = n => String(n).padStart(2, '0');
