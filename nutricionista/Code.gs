@@ -86,7 +86,8 @@ function generarLinks() {
     aviso('Creé la pestaña "Pacientes". Escribí un nombre por fila en la columna A y volvé a correr "Generar links de pacientes".');
     return;
   }
-  var url = ScriptApp.getService().getUrl();
+  // En cuentas de Workspace getUrl() devuelve /a/dominio/macros/...: ese link pide iniciar sesión y falla en el celular
+  var url = ScriptApp.getService().getUrl().replace(/\/a\/[^\/]+\/macros\//, '/macros/').replace(/\/dev$/, '/exec');
   var n = sh.getLastRow() - 1, hechos = 0, problemas = [];
   if (n < 1) { aviso('No hay nombres en la pestaña Pacientes.'); return; }
   var v = sh.getRange(2, 1, n, COLS_PACIENTES.length).getDisplayValues();
