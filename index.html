@@ -156,12 +156,22 @@ async function api(payload) {
 // ---------- Cola local por si no hay conexión ----------
 const queue = () => { try { return JSON.parse(LS.get('queue') || '[]'); } catch { return []; } };
 const setQueue = q => { LS.set('queue', JSON.stringify(q)); $('pend').textContent = q.length ? `${q.length} pendiente(s) de enviar` : ''; };
-async function flush() {
-  let q = queue();
-  while (q.length) {
-    try { await api({ action: 'save', ...q[0] }); q.shift(); setQueue(q); }
-    catch (e) { return; }
-  }
+let flushing = null;
+// Una sola tanda de envío a la vez: si dos corrían juntas, mandaban el mismo registro dos veces
+function flush() {
+  if (flushing) return flushing;
+  flushing = (async () => {
+    try {
+      while (true) {
+        const q = queue();
+        if (!q.length) return;
+        try { await api({ action: 'save', ...q[0] }); } catch (e) { return; }
+        const rest = queue().filter(x => !(q[0].cid && x.cid === q[0].cid));
+        setQueue(rest);
+      }
+    } finally { flushing = null; }
+  })();
+  return flushing;
 }
 
 // ---------- Reconocimiento de voz ----------

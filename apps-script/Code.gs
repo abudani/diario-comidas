@@ -102,6 +102,7 @@ function guardar(b) {
       est.items.forEach(function (i) { sh.appendRow(filaAlimento(id, fecha, hora, momento, i)); });
     }
   } finally {
+    SpreadsheetApp.flush(); // que el otro pedido vea lo escrito antes de soltar el candado
     lock.releaseLock();
   }
   return { ok: true, id: id, estructurado: !!est, aviso: est ? '' : ULTIMO_ERROR };
