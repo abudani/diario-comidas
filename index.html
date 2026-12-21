@@ -136,6 +136,7 @@ const LS = {
 };
 const cfg = () => ({ url: LS.get('url'), token: LS.get('tok') });
 const pad = n => String(n).padStart(2, '0');
+const newCid = () => Array.from(crypto.getRandomValues(new Uint8Array(5)), b => b.toString(36).padStart(2, '0')).join('');
 const nowParts = () => { const d = new Date(); return { fecha: `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`, hora: `${pad(d.getHours())}:${pad(d.getMinutes())}` }; };
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 
@@ -143,7 +144,10 @@ const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;
 async function api(payload) {
   const { url, token } = cfg();
   if (!url || !token) throw new Error('Falta configurar la URL y la clave (⚙️).');
-  const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ ...payload, token }) });
+  const r = await fetch(url, {
+    method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ ...payload, token }),
+    signal: AbortSignal.timeout ? AbortSignal.timeout(60000) : undefined
+  });
   const j = await r.json();
   if (!j.ok) throw new Error(j.error || 'Error del servidor');
   return j;
@@ -231,8 +235,9 @@ $('save').addEventListener('click', async () => {
   const texto = ta.value.trim(); if (!texto) return;
   if (auto) { const n = nowParts(); fechaEl.value = n.fecha; horaEl.value = n.hora; }
   const entry = { texto, fecha: fechaEl.value || nowParts().fecha, hora: horaEl.value || nowParts().hora };
-  if (editId) entry.id = editId;
-  $('save').disabled = true; setHint('Guardando…');
+  if (editId) entry.id = editId; else entry.cid = newCid(); // cid: evita duplicados si el envío se repite
+  $('save').disabled = true;
+  setHint(editId ? 'Guardando cambios… (si cambiaste el texto vuelve a estimar y tarda unos segundos)' : 'Guardando…');
   try {
     const res = await api({ action: 'save', ...entry });
     ta.value = ''; stopEdit();

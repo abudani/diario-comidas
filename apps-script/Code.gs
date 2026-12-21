@@ -44,11 +44,16 @@ function hoja(nombre, cols) {
     sh.appendRow(cols);
     sh.setFrozenRows(1);
     sh.getRange(2, 2, sh.getMaxRows() - 1, 2).setNumberFormat('@'); // Fecha y Hora como texto
+    estiloEncabezado(sh, cols);
   } else if (sh.getLastColumn() < cols.length) {
     sh.getRange(1, 1, 1, cols.length).setValues([cols]);
+    estiloEncabezado(sh, cols);
   }
-  sh.getRange(1, 1, 1, cols.length).setFontWeight('bold').setBackground('#e6f2ee');
   return sh;
+}
+
+function estiloEncabezado(sh, cols) {
+  sh.getRange(1, 1, 1, cols.length).setFontWeight('bold').setBackground('#e6f2ee');
 }
 
 function num(x) {
@@ -78,7 +83,10 @@ function guardar(b) {
   if (!texto) return { ok: false, error: 'Texto vacío' };
   var fecha = String(b.fecha), hora = String(b.hora);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha) || !/^\d{1,2}:\d{2}$/.test(hora)) return { ok: false, error: 'Fecha u hora inválida' };
-  var id = b._id || Utilities.getUuid().slice(0, 8);
+  // cid: id que genera la página; si el envío se repite (corte, reintento) no se duplica el registro
+  var cid = /^[a-z0-9]{8,12}$/.test(String(b.cid || '')) ? String(b.cid) : '';
+  if (cid && !b._id && existeRegistro(cid)) return { ok: true, id: cid, estructurado: true, aviso: '' };
+  var id = b._id || cid || Utilities.getUuid().slice(0, 8);
 
   var est = estructurar(texto, hora); // null si falla
   var momento = est ? est.momento : momentoPorHora(hora);
@@ -87,6 +95,7 @@ function guardar(b) {
   var lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
+    if (cid && !b._id && existeRegistro(cid)) return { ok: true, id: cid, estructurado: true, aviso: '' };
     hoja(HOJA_REGISTRO, COLS_REGISTRO).appendRow([id, fecha, hora, momento, texto, est ? resumenDe(est.items) : '', est ? 'sí' : 'no', est ? '' : ULTIMO_ERROR, tot[0], tot[1]]);
     if (est) {
       var sh = hoja(HOJA_ALIMENTOS, COLS_ALIMENTOS);
@@ -122,12 +131,30 @@ function borrar(id) {
   return total;
 }
 
+/** Borra las filas de un registro. Lee la columna de IDs una sola vez y borra de a bloques. */
 function borrarFilas(sh, id) {
-  var total = 0;
-  for (var r = sh.getLastRow(); r >= 2; r--) {
-    if (String(sh.getRange(r, 1).getValue()) === id) { sh.deleteRow(r); total++; }
+  var n = sh.getLastRow() - 1;
+  if (n < 1) return 0;
+  var ids = sh.getRange(2, 1, n, 1).getDisplayValues();
+  var total = 0, k = n - 1;
+  while (k >= 0) { // de abajo hacia arriba, para que no se corran las filas
+    if (ids[k][0] === id) {
+      var fin = k;
+      while (k > 0 && ids[k - 1][0] === id) k--; // las filas de un mismo registro van juntas
+      sh.deleteRows(k + 2, fin - k + 1);
+      total += fin - k + 1;
+    }
+    k--;
   }
   return total;
+}
+
+function existeRegistro(id) {
+  var sh = hoja(HOJA_REGISTRO, COLS_REGISTRO), n = sh.getLastRow() - 1;
+  if (n < 1) return false;
+  var ids = sh.getRange(2, 1, n, 1).getDisplayValues();
+  for (var k = 0; k < n; k++) if (ids[k][0] === id) return true;
+  return false;
 }
 
 function momentoPorHora(hora) {
