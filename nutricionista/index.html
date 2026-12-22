@@ -74,6 +74,44 @@
   .lnk{background:none;border:0;color:var(--acc);padding:0;font-size:13px;text-decoration:underline}
   .editbar{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:10px;padding:8px 10px;border-radius:10px;background:var(--bg);font-size:13px}
   .editbar button{background:none;border:0;color:var(--acc)}
+  /* ---------- Informe para nutricionista (siempre claro, como una hoja) ---------- */
+  .tabs.sub button[data-m="inf"]{flex-basis:100%}
+  #nombreBox{margin-bottom:10px}
+  .rep{background:#fff;color:#1d2a26;border-radius:10px;padding:14px;border:1px solid #e3e1da;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .rhead{background:#2b5fa8;color:#fff;border-radius:10px;padding:14px 16px}
+  .rhead h2{margin:0;font-size:19px}
+  .rhead p{margin:4px 0 0;font-size:13px;opacity:.9}
+  .kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0}
+  .kpi{background:#eef3fa;border-radius:10px;padding:10px 6px;text-align:center}
+  .kpi b{display:block;font-size:20px;color:#2b5fa8}
+  .kpi span{font-size:11px;color:#5d6a65}
+  .rep h3{font-size:13px;text-transform:uppercase;letter-spacing:.05em;color:#2b5fa8;border-bottom:2px solid #2b5fa8;padding-bottom:4px;margin:16px 0 8px;break-after:avoid}
+  .chart{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;text-align:center;font-size:11px;color:#5d6a65;break-inside:avoid}
+  .col{height:92px;display:flex;flex-direction:column;justify-content:flex-end;align-items:center}
+  .col i{display:block;width:70%;background:#2b5fa8;border-radius:5px 5px 0 0}
+  .col em{font-style:normal;color:#1d2a26;font-weight:600;margin-bottom:2px}
+  .cats{break-inside:avoid}
+  .crow{display:grid;grid-template-columns:104px 1fr 36px;gap:8px;align-items:center;font-size:12px;margin:3px 0}
+  .crow div{height:9px;background:#eef0ee;border-radius:5px;overflow:hidden}
+  .crow i{display:block;height:100%;background:#6b93cc}
+  .day{border:1px solid #e3e1da;border-radius:10px;margin-bottom:10px;overflow:hidden;break-inside:avoid}
+  .dhead{display:flex;justify-content:space-between;gap:8px;background:#eef3fa;padding:8px 12px;font-weight:600;font-size:14px}
+  .meal{display:grid;grid-template-columns:104px 1fr 64px;gap:10px;padding:8px 12px;border-top:1px solid #eeede8;font-size:13px}
+  .meal .m b{display:block}
+  .meal .m span,.meal .k,.empty{color:#6b7772}
+  .meal .k{text-align:right;white-space:nowrap}
+  .meal ul{margin:0;padding-left:16px}
+  .meal li span{color:#6b7772}
+  .empty{padding:8px 12px;font-size:13px}
+  .foot{font-size:11px;color:#6b7772;margin:10px 0 0}
+  @media screen and (max-width:480px){
+    .meal{grid-template-columns:1fr auto}
+    .meal .what{grid-column:1/-1;order:3}
+  }
+  @media print{
+    #nombreBox,.repnav{display:none!important}
+    .rep{border:0;padding:0}
+  }
 </style>
 </head>
 <body>
@@ -83,6 +121,14 @@
     <button class="ico" id="gear" aria-label="Configuración">⚙️</button>
   </header>
   <nav class="tabs"><button id="tReg" class="on">Registrar</button><button id="tRes">Resumen</button></nav>
+
+  <section class="card" id="linkBox" style="display:none">
+    <strong>Conectá tu app</strong>
+    <label for="link">Pegá acá el link que te mandó tu nutricionista</label>
+    <textarea id="link" autocomplete="off" placeholder="https://…#u=…&t=…"></textarea>
+    <div class="row"><button class="main" id="conectar">Conectar</button></div>
+    <p id="linkMsg" class="warnnote"></p>
+  </section>
 
   <section class="card" id="cfg">
     <label for="url">URL del Apps Script (termina en /exec)</label>
@@ -122,6 +168,7 @@
     <nav class="tabs sub">
       <button data-m="dias" class="on">Días</button><button data-m="sem">Semanas</button><button data-m="mes">Meses</button>
       <button data-m="cuad">Cuadro semana</button><button data-m="tipo">Día típico</button>
+      <button data-m="inf">📄 Informe para nutricionista</button>
     </nav>
     <section class="card"><div id="resBody"><p style="color:var(--mut)">Cargando…</p></div></section>
     <p class="note" style="font-size:12px;color:var(--mut);text-align:center">Semanas y meses: promedio por día, solo sobre los días con registros. Calorías = estimaciones.</p>
@@ -143,13 +190,16 @@ const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;
 // ---------- Backend (Apps Script). text/plain evita el preflight de CORS ----------
 async function api(payload) {
   const { url, token } = cfg();
-  if (!url || !token) throw new Error('Falta configurar la URL y la clave (⚙️).');
-  const r = await fetch(url, {
+  if (!url || !token) throw new Error('Tu app todavía no está conectada: pegá el link que te mandó tu nutricionista.');
+  let j;
+  try {
+    const r = await fetch(url, {
     method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ ...payload, token }),
     signal: AbortSignal.timeout ? AbortSignal.timeout(60000) : undefined
-  });
-  const j = await r.json();
-  if (!j.ok) throw new Error(j.error || 'Error del servidor');
+    });
+    j = await r.json();
+  } catch (e) { throw new Error(navigator.onLine === false ? 'No hay conexión a internet.' : 'No se pudo llegar al servidor. Probá de nuevo en un rato.'); }
+  if (!j.ok) throw new Error(j.error === 'Clave incorrecta' ? 'Tu link no es válido o fue desactivado. Pedile uno nuevo a tu nutricionista.' : (j.error || 'Error del servidor'));
   return j;
 }
 
@@ -411,10 +461,77 @@ function renderTipico() {
     `<tr class="tot"><td colspan="3">Total típico del día</td><td>≈ ${fmt(total)}</td></tr></tbody></table></div>` + actsHtml;
 }
 
+// ---------- Informe semanal para nutricionista ----------
+function renderInforme() {
+  const box = $('resBody'); if (!detData || !resData) return;
+  const dates = weekDates(weekOff), keys = dates.map(ymd);
+  const label = `${ddmm(dates[0])} al ${ddmm(dates[6])}/${dates[6].getFullYear()}`;
+  const regs = detData.registros.filter(r => keys.includes(r.fecha)).sort((a, b) => hmin(a.hora) - hmin(b.hora));
+  const nav = `<div class="wk repnav"><button data-wk="-1">‹ anterior</button><strong>Semana ${ddmm(dates[0])} – ${ddmm(dates[6])}</strong><button data-wk="1" ${weekOff >= 0 ? 'disabled' : ''}>siguiente ›</button></div>`;
+  const nombre = LS.get('nombre');
+  const name = `<div class="wk" id="nombreBox"><input id="nombre" placeholder="Tu nombre (sale en el informe)" value="${esc(nombre)}"></div>`;
+  if (!regs.length) { box.innerHTML = nav + '<p style="color:var(--mut)">No hay registros en esta semana.</p>'; return; }
+
+  const range = rs => rs.reduce((a, r) => kmid(r) === null ? a : [a[0] + Number(r.kmin), a[1] + Number(r.kmax)], [0, 0]);
+  const tots = keys.map(k => { const t = range(regs.filter(r => r.fecha === k)); return (t[0] + t[1]) / 2; });
+  const nDias = new Set(regs.map(r => r.fecha)).size;
+  const conKcal = tots.filter(t => t > 0), prom = conKcal.length ? conKcal.reduce((a, b) => a + b, 0) / conKcal.length : 0;
+  const top = Math.max(...tots, 1);
+  const chart = tots.map((t, i) => `<div><div class="col">${t ? `<em>${fmt(t)}</em><i style="height:${Math.round(t / top * 72)}px"></i>` : '<em>—</em>'}</div>${DIAS[i]} ${dates[i].getDate()}</div>`).join('');
+
+  const cat = {};
+  resData.filter(d => keys.includes(d.fecha)).forEach(d => addMap(cat, d.cat));
+  const cats = Object.entries(cat).map(([k, v]) => [k, (v[0] + v[1]) / 2]).sort((a, b) => b[1] - a[1]);
+  const catTot = cats.reduce((a, c) => a + c[1], 0) || 1;
+  const catHtml = cats.map(([k, v]) => `<div class="crow"><span>${esc(k)}</span><div><i style="width:${v / catTot * 100}%"></i></div><span>${fmt(v / catTot * 100)}%</span></div>`).join('');
+
+  const items = id => detData.alimentos.filter(a => a.id === id && a.alimento);
+  const meal = r => {
+    const its = items(r.id);
+    const what = its.length ? '<ul>' + its.map(a => `<li>${esc(a.alimento)}${a.cantidad && !/^(1|un|una)$/i.test(a.cantidad) ? ` <span>(${esc(a.cantidad)})</span>` : ''}</li>`).join('') + '</ul>' : esc(r.resumen);
+    return `<div class="meal"><div class="m"><b>${esc(slotOf(r.momento, r.hora))}</b><span>${esc(r.hora)}</span></div><div class="what">${what}</div><div class="k">${kmid(r) !== null ? '≈ ' + fmt(kmid(r)) : '—'}</div></div>`;
+  };
+  const hoy = ymd(new Date());
+  const days = keys.map((k, i) => {
+    if (k > hoy && !regs.some(r => r.fecha === k)) return '';
+    const rs = regs.filter(r => r.fecha === k), t = range(rs);
+    const title = dates[i].toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long' });
+    return `<div class="day"><div class="dhead"><span>${esc(title.charAt(0).toUpperCase() + title.slice(1))}</span><span>${t[1] ? `≈ ${fmt(tots[i])} kcal` : ''}</span></div>` +
+      (rs.length ? rs.map(meal).join('') : '<div class="empty">Sin registros.</div>') + '</div>';
+  }).join('');
+
+  box.innerHTML = nav + name + `<div class="rep">
+    <div class="rhead"><h2>Diario de comidas</h2><p>${nombre ? esc(nombre) + ' · ' : ''}Semana del ${label}</p></div>
+    <div class="kpis">
+      <div class="kpi"><b>${prom ? fmt(prom) : '—'}</b><span>kcal promedio por día</span></div>
+      <div class="kpi"><b>${nDias} de 7</b><span>días registrados</span></div>
+      <div class="kpi"><b>${(regs.length / nDias).toLocaleString('es-AR', { maximumFractionDigits: 1 })}</b><span>registros por día</span></div>
+    </div>
+    <h3>Calorías por día</h3><div class="chart">${chart}</div>
+    ${catHtml ? `<div class="cats"><h3>De dónde vienen las calorías</h3>${catHtml}</div>` : ''}
+    <h3>Día por día</h3>${days}
+    <p class="foot">Las calorías son estimaciones automáticas a partir de lo dictado, no mediciones. El promedio cuenta solo los días con registros.</p>
+  </div><div class="acts"><button data-act="pdf">⬇️ Guardar como PDF</button></div>`;
+}
+
+function imprimirInforme() {
+  const st = document.createElement('style'); st.textContent = '@media print{@page{size:A4 portrait;margin:10mm}}';
+  const titulo = document.title, semana = weekDates(weekOff);
+  document.head.appendChild(st);
+  document.title = `Informe de comidas ${LS.get('nombre')} ${ddmm(semana[0]).replace('/', '-')} al ${ddmm(semana[6]).replace('/', '-')}`.replace(/ +/g, ' ');
+  // en Android print() no bloquea: restauramos al terminar
+  addEventListener('afterprint', () => { st.remove(); document.title = titulo; }, { once: true });
+  window.print();
+}
+$('resBody').addEventListener('change', e => {
+  if (e.target.id === 'nombre') { LS.set('nombre', e.target.value.trim()); renderInforme(); }
+});
+
 function renderRes() {
   const box = $('resBody');
   if (resMode === 'cuad') return renderSemana();
   if (resMode === 'tipo') return renderTipico();
+  if (resMode === 'inf') return renderInforme();
   if (!resData) return;
   const days = resData.slice().sort((a, b) => a.fecha < b.fecha ? 1 : -1);
   if (!days.length) { box.innerHTML = '<p style="color:var(--mut)">Todavía no hay datos con calorías.</p>'; return; }
@@ -436,7 +553,10 @@ function renderRes() {
 async function loadRes() {
   $('resBody').innerHTML = '<p style="color:var(--mut)">Cargando…</p>';
   try {
-    if (resMode === 'cuad' || resMode === 'tipo') detData = (await api({ action: 'detalle' })).datos;
+    if (resMode === 'inf') {
+      const [d, r] = await Promise.all([api({ action: 'detalle' }), api({ action: 'resumen' })]);
+      detData = d.datos; resData = r.dias;
+    } else if (resMode === 'cuad' || resMode === 'tipo') detData = (await api({ action: 'detalle' })).datos;
     else resData = (await api({ action: 'resumen' })).dias;
     renderRes();
   } catch (e) { $('resBody').innerHTML = `<p style="color:var(--mut)">${esc(e.message)}</p>`; }
@@ -461,30 +581,60 @@ document.querySelectorAll('#vRes .tabs button').forEach(b => b.addEventListener(
 }));
 $('resBody').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
-  if (b.dataset.wk) { weekOff = Math.min(0, weekOff + Number(b.dataset.wk)); renderSemana(); }
+  if (b.dataset.wk) { weekOff = Math.min(0, weekOff + Number(b.dataset.wk)); renderRes(); }
   else if (b.dataset.act === 'print') window.print();
+  else if (b.dataset.act === 'pdf') imprimirInforme();
   else if (b.dataset.act === 'share') shareText(shareInfo.title, shareInfo.text);
 });
 
 // ---------- Configuración ----------
-$('gear').addEventListener('click', () => { const c = $('cfg'); c.style.display = c.style.display === 'block' ? 'none' : 'block'; });
+$('gear').addEventListener('click', () => {
+  const c = $('cfg'), abrir = c.style.display !== 'block';
+  c.style.display = abrir ? 'block' : 'none';
+  $('linkBox').style.display = abrir || !cfg().url ? 'block' : 'none'; // para pegar un link nuevo
+});
 $('saveCfg').addEventListener('click', () => {
   LS.set('url', $('url').value.trim()); LS.set('tok', $('tok').value.trim());
-  $('cfg').style.display = 'none'; loadList(); flush();
+  conectado();
 });
-// Link de activación (#u=<url>&t=<clave>): se guarda una vez y se borra de la barra de direcciones
-(() => {
-  const h = new URLSearchParams(location.hash.slice(1));
+// Link de activación (#u=<url>&t=<clave>): llega en la dirección o pegado en el casillero
+function usarLink(texto) {
+  const i = String(texto).indexOf('#');
+  if (i < 0) return false;
+  const h = new URLSearchParams(String(texto).slice(i + 1).trim().split(/\s/)[0]);
   const u = h.get('u'), t = h.get('t');
-  if (u && t && /^https:\/\/script\.google\.com\//.test(u)) {
-    LS.set('url', u); LS.set('tok', t);
-    history.replaceState(null, '', location.pathname + location.search);
-  }
-})();
+  if (!u || !t || !/^https:\/\/script\.google\.com\//.test(u)) return false;
+  LS.set('url', u); LS.set('tok', t);
+  return true;
+}
+// sin conectar solo se ve el casillero (y ⚙️ para cargar los datos a mano)
+function pantalla() {
+  const ok = !!(cfg().url && cfg().token);
+  $('linkBox').style.display = ok ? 'none' : 'block';
+  document.querySelector('nav.tabs').style.display = ok ? '' : 'none';
+  if (ok) showTab(false); else { $('vReg').style.display = 'none'; $('vRes').style.display = 'none'; }
+}
+function conectado() {
+  $('url').value = LS.get('url'); $('tok').value = LS.get('tok');
+  $('cfg').style.display = 'none'; $('linkMsg').textContent = ''; $('link').value = '';
+  pantalla();
+  if (cfg().url) flush().then(loadList);
+}
+function leerDireccion() {
+  if (!usarLink(location.hash)) return false;
+  history.replaceState(null, '', location.pathname + location.search);
+  return true;
+}
+addEventListener('hashchange', () => { if (leerDireccion()) conectado(); });
+$('conectar').addEventListener('click', () => {
+  if (usarLink($('link').value)) conectado();
+  else $('linkMsg').textContent = 'Ese no parece el link completo. Copialo entero del mensaje y pegalo de nuevo.';
+});
+leerDireccion();
 $('url').value = LS.get('url'); $('tok').value = LS.get('tok');
-if (!cfg().url) $('cfg').style.display = 'block';
 setQueue(queue());
 resetWhen();
+pantalla();
 if (cfg().url) { flush().then(loadList); } else { $('list').innerHTML = ''; }
 </script>
 </body>

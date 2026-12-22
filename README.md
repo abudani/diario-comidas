@@ -34,6 +34,10 @@ revisá el texto y **Guardar**. Si no hay conexión queda en el teléfono y se r
 - Si cambiás `Code.gs`, hay que volver a implementar (nueva versión) para que tome efecto.
 - Con la clave de Anthropic, el texto de tus comidas se envía a Anthropic para ordenarlo.
 
+## Armarlo con Claude Code
+
+Cloná el repo, abrilo con Claude Code y pedile que te guíe: las instrucciones están en `CLAUDE.md`.
+
 ## Versión para nutricionistas (separada)
 
 La carpeta `nutricionista/` tiene otra versión: un solo Sheet con varios pacientes, una clave por paciente y link de activación. No toca la versión personal de la raíz. Página: https://abudani.github.io/diario-comidas/nutricionista/ — el `Code.gs` de esa carpeta va en un Sheet/script aparte.
